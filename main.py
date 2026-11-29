@@ -1,6 +1,22 @@
 import os
 import sys
 import io
+import ctypes
+
+if sys.platform == "win32":
+    try:
+        # Enable Per-Monitor V2 DPI Awareness before WinForms/WebView2 initializes
+        # so text stays razor-sharp across 1080p, 2K, 4K, and multi-monitor scaling.
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+
 import json
 import math
 import re
@@ -9,7 +25,6 @@ import shutil
 import threading
 import time
 import webview
-import ctypes
 import functools
 import inspect
 
@@ -40,7 +55,12 @@ OPTIMIZER_TWEAK_WHITELIST = {
     "force_120hz", "force_144hz", "restore_refresh",
     "disable_joyose", "enable_joyose", "set_animation",
     "set_private_dns", "disable_telemetry", "max_performance_pack",
+    "game_mode_boost", "compile_app", "ram_boost",
+    "touch_network_boost", "restore_touch_network",
+    "gpu_driver_boost", "restore_gpu_driver",
+    "restore_all_defaults",
 }
+_PKG_NAME_RE = re.compile(r"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$")
 _SERIAL_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _COM_PORT_RE = re.compile(r"^COM\d{1,4}$", re.IGNORECASE)
 TERMINAL_DANGEROUS_TOKENS = {
@@ -131,6 +151,32 @@ def _optimizer_value_error(tweak_id, value):
     if tweak_id == "set_private_dns":
         if str(value or "").lower() not in ("adguard", "cloudflare", "off"):
             return "Invalid Private DNS provider."
+        return None
+    if tweak_id == "game_mode_boost":
+        if not isinstance(value, dict):
+            return "Invalid game mode payload."
+        pkg = str(value.get("package") or "").strip()
+        if not _PKG_NAME_RE.match(pkg) or len(pkg) > 160:
+            return "Invalid Android package name."
+        mode = str(value.get("mode") or "performance").lower()
+        if mode not in ("performance", "standard", "battery"):
+            return "Invalid game mode."
+        fps = str(value.get("fps") or "auto").lower()
+        if fps not in ("auto", "60", "90", "120", "144"):
+            return "Invalid target FPS."
+        downscale = str(value.get("downscale") or "1.0")
+        if downscale not in ("1.0", "0.9", "0.85", "0.75"):
+            return "Invalid downscale factor."
+        return None
+    if tweak_id == "compile_app":
+        if not isinstance(value, dict):
+            return "Invalid compile payload."
+        pkg = str(value.get("package") or "").strip()
+        if not _PKG_NAME_RE.match(pkg) or len(pkg) > 160:
+            return "Invalid Android package name."
+        mode = str(value.get("mode") or "speed-profile").lower()
+        if mode not in ("speed-profile", "speed", "reset"):
+            return "Invalid compile mode."
         return None
     if value not in (None, ""):
         return "This optimization does not accept a custom value."
@@ -445,6 +491,24 @@ class Api:
 
     def open_app_backups_folder(self):
         return bridge.open_app_backups_folder()
+
+    def list_app_backups(self):
+        try:
+            return bridge.list_app_backups()
+        except Exception as e:
+            return self._api_error(e, {"backups": []})
+
+    @_serial_cleaned
+    def restore_app_backups(self, serial, folders):
+        if not serial or not isinstance(folders, list):
+            return {"success": False, "error": "Invalid restore request.", "count": 0, "failed": []}
+        clean_folders = [str(f) for f in folders if isinstance(f, str) and f.strip()]
+        if not clean_folders:
+            return {"success": False, "error": "No backups selected.", "count": 0, "failed": []}
+        try:
+            return bridge.restore_app_backups(serial, clean_folders)
+        except Exception as e:
+            return self._api_error(e, {"count": 0, "failed": []})
 
     def install_drivers(self):
         return bridge.install_drivers()
@@ -878,6 +942,20 @@ class Api:
             return {"success": False, "error": "Invalid or missing target device serial."}
         return bridge.open_developer_options(clean_serial)
 
+    @_serial_cleaned
+    def get_live_fps_metrics(self, serial):
+        clean_serial = _clean_serial(serial)
+        if not clean_serial:
+            return {"success": False, "error": "Invalid or missing target device serial."}
+        return bridge.get_live_fps_metrics(clean_serial)
+
+    @_serial_cleaned
+    def list_third_party_packages(self, serial):
+        clean_serial = _clean_serial(serial)
+        if not clean_serial:
+            return {"success": False, "error": "Invalid or missing target device serial."}
+        return bridge.list_third_party_packages(clean_serial)
+
     # 🔋 FEATURE 5: HARDWARE & BATTERY DIAGNOSTICS APIS
     @_serial_cleaned
     def get_hardware_diagnostics(self, serial, full_audit=True):
@@ -886,6 +964,15 @@ class Api:
     @_serial_cleaned
     def trigger_hardware_test(self, serial, test_type):
         return bridge.trigger_hardware_test(serial, test_type)
+
+    @_serial_cleaned
+    def export_hardware_report(self, serial, diagnostics):
+        clean_serial = _clean_serial(serial)
+        if not clean_serial:
+            return {"success": False, "error": "Invalid or missing target device serial."}
+        if not isinstance(diagnostics, dict):
+            return {"success": False, "error": "Invalid diagnostics payload."}
+        return bridge.export_hardware_report(clean_serial, diagnostics)
 
     # 📺 FEATURE 6: SCREEN MIRRORING & RECORDING APIS
     @_serial_cleaned
@@ -1040,13 +1127,15 @@ def apply_dark_titlebar_to_window(window):
     def _apply():
         if sys.platform != "win32":
             return
-        time.sleep(0.4)
-        for _ in range(20):
+        for _ in range(25):
             try:
                 hwnd = None
-                if hasattr(window, 'native') and hasattr(window.native, 'Handle'):
-                    try: hwnd = int(window.native.Handle)
-                    except: pass
+                if hasattr(window, 'native') and window.native is not None and hasattr(window.native, 'Handle'):
+                    try:
+                        handle = window.native.Handle
+                        hwnd = handle.ToInt64() if hasattr(handle, 'ToInt64') else int(str(handle))
+                    except Exception:
+                        hwnd = None
                 if not hwnd:
                     hwnd = ctypes.windll.user32.FindWindowW(None, "ROM Flasher Tool")
 
@@ -1062,8 +1151,8 @@ def apply_dark_titlebar_to_window(window):
                     if res != 0:
                         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ctypes.byref(val), ctypes.sizeof(val))
 
-                    # Caption color matching theme background (#080c14 -> BGR: 0x00140C08)
-                    caption_color = ctypes.c_int(0x00140C08)
+                    # Caption color matching pure black AMOLED background (#000000 -> BGR: 0x00000000)
+                    caption_color = ctypes.c_int(0x00000000)
                     ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ctypes.byref(caption_color), ctypes.sizeof(val))
 
                     # Title text color: Pure Crisp White (0x00FFFFFF)
@@ -1071,12 +1160,23 @@ def apply_dark_titlebar_to_window(window):
                     ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, ctypes.byref(text_color), ctypes.sizeof(val))
 
                     # Subtle Dark Border color
-                    border_color = ctypes.c_int(0x002A1A0C)
+                    border_color = ctypes.c_int(0x00241810)
                     ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ctypes.byref(border_color), ctypes.sizeof(val))
+
+                    # Force non-client frame repaint
+                    SWP_NOSIZE = 0x0001
+                    SWP_NOMOVE = 0x0002
+                    SWP_NOZORDER = 0x0004
+                    SWP_NOACTIVATE = 0x0010
+                    SWP_FRAMECHANGED = 0x0020
+                    ctypes.windll.user32.SetWindowPos(
+                        hwnd, 0, 0, 0, 0, 0,
+                        SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+                    )
                     break
             except Exception:
                 pass
-            time.sleep(0.3)
+            time.sleep(0.25)
 
     threading.Thread(target=_apply, daemon=True).start()
 
@@ -1094,10 +1194,11 @@ def main():
         height=850,
         min_size=(1020, 720),
         maximized=True, # 🔥 ALWAYS OPEN IN FULLSCREEN / MAXIMIZED
-        background_color="#08090e",
+        background_color="#000000",
         easy_drag=False
     )
     api.set_window(window)
+    window.events.shown += lambda: apply_dark_titlebar_to_window(window)
     apply_dark_titlebar_to_window(window)
     webview.start(debug=False)
 

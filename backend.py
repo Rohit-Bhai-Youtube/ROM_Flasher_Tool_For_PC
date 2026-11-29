@@ -30,7 +30,7 @@ if sys.platform == "win32":
     import msvcrt
 
 # Application Version & GitHub Update Metadata
-APP_VERSION = "v2.0.0"
+APP_VERSION = "v2.5.0"
 GITHUB_REPO = "Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
@@ -251,21 +251,12 @@ def format_bytes(size: int) -> str:
 def get_storage_dir(subfolder: str = "") -> str:
     r"""
     Centralized Desktop Storage Directory for ROM Flasher Tool:
-    C:\Users\rohit\OneDrive\Desktop\ROM_Flasher_Storage
+    Always uses the real local Desktop: C:\Users\<user>\Desktop\ROM_Flasher_Storage
     """
-    desktop_candidates = [
-        os.path.join(os.environ.get("USERPROFILE", ""), "OneDrive", "Desktop"),
-        os.path.join(os.environ.get("USERPROFILE", ""), "Desktop"),
-        r"C:\Users\rohit\OneDrive\Desktop",
-        r"C:\Users\rohit\Desktop"
-    ]
-    base_desktop = None
-    for d in desktop_candidates:
-        if d and os.path.exists(d):
-            base_desktop = d
-            break
-    if not base_desktop:
-        base_desktop = os.path.join(os.environ.get("USERPROFILE", ""), "Desktop")
+    user_home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    base_desktop = os.path.join(user_home, "Desktop")
+    if not os.path.exists(base_desktop):
+        os.makedirs(base_desktop, exist_ok=True)
 
     base_storage = os.path.join(base_desktop, "ROM_Flasher_Storage")
     if subfolder:
@@ -1612,7 +1603,7 @@ class AndroidBridge:
             os.makedirs(tool_keys_dir, exist_ok=True)
 
             # Also mirror to desktop storage if available for easy user backup
-            desktop_keys_dir = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "ROM_Flasher_Storage", "adb_keys")
+            desktop_keys_dir = get_storage_dir("adb_keys")
             try:
                 os.makedirs(desktop_keys_dir, exist_ok=True)
             except Exception:
@@ -1956,13 +1947,20 @@ class AndroidBridge:
             if slot_suf:
                 info["current_slot"] = f"Slot {slot_suf.strip('_').upper()}"
 
-            # Check Bootloader Lock Status in ADB
+            # Check Bootloader Lock Status in ADB (also detect root/KSU/Magisk if props are spoofed)
             flash_locked = props.get("ro.boot.flash.locked", "")
             verified_state = props.get("ro.boot.verifiedbootstate", "").lower()
-            if flash_locked == "0" or verified_state == "orange":
+            if flash_locked == "0" or verified_state in ("orange", "yellow", "red"):
                 info["bootloader_unlocked"] = True
-            elif flash_locked == "1" or verified_state == "green":
-                info["bootloader_unlocked"] = False
+            else:
+                root_chk = self.run_cmd(
+                    [self.adb_path, "-s", serial, "shell", "which su >/dev/null 2>&1 || [ -d /data/adb/ksu ] || [ -d /data/adb/magisk ] && echo ROOTED"],
+                    timeout=4
+                )
+                if "ROOTED" in (root_chk.get("stdout", "") or ""):
+                    info["bootloader_unlocked"] = True
+                elif flash_locked == "1" or verified_state == "green":
+                    info["bootloader_unlocked"] = False
 
             # Battery Dumpsys
             bat_res = self.run_cmd([self.adb_path, "-s", serial, "shell", "dumpsys", "battery"], timeout=5)
@@ -6347,6 +6345,172 @@ pause
             "logs": logs
         }
 
+    def list_app_backups(self) -> Dict[str, Any]:
+        """Lists all saved app/game backups inside ROM_Flasher_Storage/App_Backups."""
+        try:
+            backup_root = os.path.realpath(get_storage_dir("App_Backups"))
+            if not os.path.isdir(backup_root):
+                return {"success": True, "backup_root": backup_root, "backups": []}
+
+            backups = []
+            for entry in os.listdir(backup_root):
+                app_dir = os.path.join(backup_root, entry)
+                if not os.path.isdir(app_dir):
+                    continue
+                manifest_path = os.path.join(app_dir, "backup_manifest.json")
+                manifest = {}
+                if os.path.isfile(manifest_path):
+                    try:
+                        with open(manifest_path, "r", encoding="utf-8") as mf:
+                            manifest = json.load(mf) or {}
+                    except Exception:
+                        manifest = {}
+
+                apks_dir = os.path.join(app_dir, "apks")
+                apk_files = [f for f in os.listdir(apks_dir) if f.lower().endswith(".apk")] if os.path.isdir(apks_dir) else []
+                if not apk_files:
+                    continue
+
+                pkg = str(manifest.get("package") or "").strip()
+                if not pkg:
+                    pkg = entry.split("_", 1)[1] if "_" in entry else entry
+                name = str(manifest.get("name") or KNOWN_APP_NAMES.get(pkg, pkg))
+                has_obb = os.path.isdir(os.path.join(app_dir, "obb")) and any(os.scandir(os.path.join(app_dir, "obb")))
+                has_media = os.path.isdir(os.path.join(app_dir, "media")) and any(os.scandir(os.path.join(app_dir, "media")))
+                has_data = os.path.isdir(os.path.join(app_dir, "data")) and any(os.scandir(os.path.join(app_dir, "data")))
+
+                total_bytes = 0
+                file_count = 0
+                for walk_root, _, files in os.walk(app_dir):
+                    for fn in files:
+                        file_count += 1
+                        try:
+                            total_bytes += os.path.getsize(os.path.join(walk_root, fn))
+                        except OSError:
+                            pass
+
+                backups.append({
+                    "folder": entry,
+                    "package": pkg,
+                    "name": name,
+                    "backup_date": manifest.get("backup_date") or time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(app_dir))),
+                    "apk_parts": len(apk_files),
+                    "has_obb": has_obb,
+                    "has_media": has_media,
+                    "has_data": has_data,
+                    "total_files": manifest.get("total_files") or file_count,
+                    "size_bytes": total_bytes,
+                    "size_fmt": format_bytes(total_bytes),
+                })
+
+            backups.sort(key=lambda b: str(b.get("backup_date") or ""), reverse=True)
+            return {"success": True, "backup_root": backup_root, "backups": backups}
+        except Exception as e:
+            return {"success": False, "error": str(e), "backups": []}
+
+    def restore_app_backups(self, serial: str, folder_names: List[str]) -> Dict[str, Any]:
+        """Restores selected backed-up apps (APKs + OBB + Media + External Data) to the connected ADB device."""
+        device_err = self._require_adb_device(serial)
+        if device_err:
+            return {"success": False, "count": 0, "error": device_err, "failed": [], "logs": [device_err]}
+        if not folder_names:
+            return {"success": False, "count": 0, "error": "No backups selected to restore.", "failed": [], "logs": []}
+
+        backup_root = os.path.realpath(get_storage_dir("App_Backups"))
+        logs = []
+        restored_count = 0
+        failed = []
+
+        for folder in folder_names:
+            rel_name = os.path.basename(str(folder or "").strip())
+            if not rel_name or rel_name in (".", ".."):
+                failed.append({"folder": str(folder), "error": "Invalid backup folder name"})
+                continue
+            target_app_dir = os.path.realpath(os.path.join(backup_root, rel_name))
+            try:
+                if os.path.commonpath([backup_root, target_app_dir]) != backup_root or not os.path.isdir(target_app_dir):
+                    failed.append({"folder": rel_name, "error": "Backup folder not found"})
+                    continue
+            except ValueError:
+                failed.append({"folder": rel_name, "error": "Invalid backup path"})
+                continue
+
+            manifest_path = os.path.join(target_app_dir, "backup_manifest.json")
+            manifest = {}
+            if os.path.isfile(manifest_path):
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as mf:
+                        manifest = json.load(mf) or {}
+                except Exception:
+                    manifest = {}
+
+            raw_pkg = str(manifest.get("package") or (rel_name.split("_", 1)[1] if "_" in rel_name else rel_name)).strip()
+            clean_pkg = safe_package_name(raw_pkg)
+            if not clean_pkg:
+                failed.append({"folder": rel_name, "error": f"Invalid package name in backup: {raw_pkg}"})
+                continue
+            app_name = str(manifest.get("name") or KNOWN_APP_NAMES.get(clean_pkg, clean_pkg))
+
+            apks_dir = os.path.join(target_app_dir, "apks")
+            apk_paths = sorted(
+                [os.path.join(apks_dir, f) for f in os.listdir(apks_dir) if f.lower().endswith(".apk")]
+            ) if os.path.isdir(apks_dir) else []
+            if not apk_paths:
+                failed.append({"folder": rel_name, "error": f"No APK files found for {app_name}"})
+                continue
+
+            logs.append(f"📦 Installing {app_name} ({clean_pkg}) [{len(apk_paths)} APK(s)]...")
+            if len(apk_paths) > 1:
+                inst_res = self.run_cmd([self.adb_path, "-s", serial, "install-multiple", "-r", "-g"] + apk_paths, timeout=180)
+                if not adb_result_ok(inst_res):
+                    inst_res = self.run_cmd([self.adb_path, "-s", serial, "install-multiple", "-r"] + apk_paths, timeout=180)
+            else:
+                inst_res = self.run_cmd([self.adb_path, "-s", serial, "install", "-r", "-g", apk_paths[0]], timeout=180)
+                if not adb_result_ok(inst_res):
+                    inst_res = self.run_cmd([self.adb_path, "-s", serial, "install", "-r", apk_paths[0]], timeout=180)
+
+            if not adb_result_ok(inst_res) or "failure" in (inst_res.get("output", "") or "").lower():
+                err_txt = (inst_res.get("output") or inst_res.get("stderr") or "APK install failed").strip()
+                logs.append(f"❌ APK install failed for {clean_pkg}: {err_txt}")
+                failed.append({"folder": rel_name, "package": clean_pkg, "error": err_txt})
+                continue
+            logs.append(f"✅ APK installed for {app_name}")
+
+            # Restore OBB, Media, and External Data folders
+            restore_dirs = [
+                ("obb", f"/sdcard/Android/obb/{clean_pkg}", "OBB"),
+                ("media", f"/sdcard/Android/media/{clean_pkg}", "Media"),
+                ("data", f"/sdcard/Android/data/{clean_pkg}", "External Data"),
+            ]
+            partial_warnings = []
+            for sub_name, remote_base, label in restore_dirs:
+                local_dir = os.path.join(target_app_dir, sub_name)
+                if not os.path.isdir(local_dir) or not any(os.scandir(local_dir)):
+                    continue
+                nested_pkg_dir = os.path.join(local_dir, clean_pkg)
+                push_src = nested_pkg_dir if os.path.isdir(nested_pkg_dir) else local_dir
+                self.run_cmd([self.adb_path, "-s", serial, "shell", "mkdir", "-p", remote_base], timeout=10)
+                logs.append(f"📂 Restoring {label} -> {remote_base} ...")
+                p_res = self.run_cmd([self.adb_path, "-s", serial, "push", f"{push_src}{os.sep}.", f"{remote_base}/"], timeout=300)
+                if adb_result_ok(p_res):
+                    logs.append(f"✅ {label} restored for {clean_pkg}")
+                else:
+                    warn_txt = (p_res.get("output") or f"{label} push failed").strip()
+                    partial_warnings.append(f"{label}: {warn_txt}")
+                    logs.append(f"⚠️ {label} restore warning for {clean_pkg}: {warn_txt}")
+
+            restored_count += 1
+            if partial_warnings:
+                logs.append(f"⚠️ {app_name} APK installed with data warnings: {'; '.join(partial_warnings)}")
+            else:
+                logs.append(f"🎉 Fully restored {app_name} ({clean_pkg})!")
+
+        if restored_count == 0 and failed:
+            return {"success": False, "count": 0, "total": len(folder_names), "failed": failed,
+                    "error": failed[0].get("error", "Restore failed"), "logs": logs}
+        return {"success": restored_count > 0, "count": restored_count, "total": len(folder_names),
+                "failed": failed, "logs": logs}
+
     # Interactive Script Input
     def send_flash_input(self, text: str = "") -> Dict[str, Any]:
         """Sends user interactive choice (y/n/1/2/3/4/etc.) to running flash script stdin."""
@@ -8792,7 +8956,11 @@ start "" "{target_exe}"
                 "echo JOYOSE=$(pm list packages -e com.xiaomi.joyose 2>/dev/null); "
                 "echo JOYOSE_ALL=$(pm list packages com.xiaomi.joyose 2>/dev/null); "
                 "echo MSA=$(pm list packages -e com.miui.msa.global 2>/dev/null); "
-                "echo AD_ID=$(settings get global ad_id_enabled 2>/dev/null)"
+                "echo AD_ID=$(settings get global ad_id_enabled 2>/dev/null); "
+                "echo WIFI_SCAN=$(settings get global wifi_scan_always_enabled 2>/dev/null); "
+                "echo PTR_SPD=$(settings get system pointer_speed 2>/dev/null); "
+                "echo GPU_DRV=$(settings get global updatable_driver_all_apps 2>/dev/null); "
+                "echo MEM_AVAIL=$(awk '/MemAvailable/{print $2}' /proc/meminfo 2>/dev/null)"
             )
             res = self.run_cmd([self.adb_path, "-s", serial, "shell", cmd], timeout=10)
             if not adb_result_ok(res):
@@ -8842,6 +9010,19 @@ start "" "{target_exe}"
             ad_id = vals.get("AD_ID", "null")
             telemetry_str = "Disabled" if (not msa_active and ad_id == "0") else ("Active" if msa_active else "Standard")
 
+            wifi_scan = vals.get("WIFI_SCAN", "null")
+            ptr_spd = vals.get("PTR_SPD", "null")
+            touch_net_str = "Boosted" if (wifi_scan == "0" and ptr_spd == "7") else "Standard"
+
+            gpu_drv = vals.get("GPU_DRV", "null")
+            gpu_str = "Game Driver" if gpu_drv == "1" else "Default"
+
+            mem_kb_raw = vals.get("MEM_AVAIL", "")
+            ram_str = "--"
+            if mem_kb_raw.isdigit():
+                ram_gb = int(mem_kb_raw) / (1024 * 1024)
+                ram_str = f"{ram_gb:.2f} GB Free"
+
             return {
                 "success": True,
                 "status": {
@@ -8849,7 +9030,10 @@ start "" "{target_exe}"
                     "animation_scale": anim_str,
                     "private_dns": dns_str,
                     "joyose": joyose_str,
-                    "telemetry": telemetry_str
+                    "telemetry": telemetry_str,
+                    "touch_network": touch_net_str,
+                    "gpu_driver": gpu_str,
+                    "ram_avail": ram_str,
                 }
             }
         except Exception as e:
@@ -9105,12 +9289,249 @@ start "" "{target_exe}"
                             "partial": True, "logs": logs, "status": st}
                 return {"success": True, "message": f"Applied {len(applied)} optimizations! ({', '.join(applied)})", "logs": logs, "status": st}
 
+            elif tweak_id == "game_mode_boost":
+                if not isinstance(value, dict):
+                    return {"success": False, "error": "Invalid game mode payload.", "logs": logs}
+                pkg = str(value.get("package") or "").strip()
+                if not re.match(r"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$", pkg):
+                    return {"success": False, "error": "Invalid Android package name.", "logs": logs}
+                mode = str(value.get("mode") or "performance").lower()
+                if mode not in ("performance", "standard", "battery"):
+                    mode = "performance"
+                fps = str(value.get("fps") or "auto").lower()
+                downscale = str(value.get("downscale") or "1.0")
+
+                chk = self.run_cmd([self.adb_path, "-s", serial, "shell", f"pm path {pkg}"], timeout=6)
+                if "package:" not in (chk.get("stdout", "") or ""):
+                    return {"success": False, "error": f"Package '{pkg}' is not installed on this device.", "logs": logs}
+
+                r_mode = self.run_cmd([self.adb_path, "-s", serial, "shell", f"cmd game mode {mode} {pkg}"], timeout=8)
+                logs.append(f"🎮 cmd game mode {mode} {pkg}: {(r_mode.get('stdout') or r_mode.get('output') or 'done').strip()}")
+
+                set_parts = []
+                if fps in ("60", "90", "120", "144"):
+                    set_parts.append(f"--fps {fps}")
+                if downscale in ("0.9", "0.85", "0.75", "1.0"):
+                    set_parts.append(f"--downscale {downscale}")
+                if set_parts and mode == "performance":
+                    r_set = self.run_cmd([self.adb_path, "-s", serial, "shell", f"cmd game set {' '.join(set_parts)} {pkg}"], timeout=8)
+                    logs.append(f"⚡ cmd game set {' '.join(set_parts)}: {(r_set.get('stdout') or r_set.get('output') or 'done').strip()}")
+
+                # Also whitelist from Doze/battery throttling when boosting
+                if mode == "performance":
+                    self.run_cmd([self.adb_path, "-s", serial, "shell", f"dumpsys deviceidle whitelist +{pkg}"], timeout=6)
+                    logs.append(f"🔋 Battery optimization whitelisted for {pkg}")
+
+                st = self.get_optimizer_status(serial).get("status")
+                if not adb_result_ok(r_mode):
+                    err_msg = f"Game Mode API failed (requires Android 12+): {r_mode.get('output', '')}"
+                    return {"success": False, "error": err_msg, "logs": logs, "status": st}
+                return {"success": True, "message": f"Game Mode '{mode}' applied to {pkg}", "logs": logs, "status": st}
+
+            elif tweak_id == "compile_app":
+                if not isinstance(value, dict):
+                    return {"success": False, "error": "Invalid compile payload.", "logs": logs}
+                pkg = str(value.get("package") or "").strip()
+                if not re.match(r"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$", pkg):
+                    return {"success": False, "error": "Invalid Android package name.", "logs": logs}
+                mode = str(value.get("mode") or "speed-profile").lower()
+                if mode not in ("speed-profile", "speed", "reset"):
+                    mode = "speed-profile"
+                cmd_str = f"cmd package compile --reset {pkg}" if mode == "reset" else f"cmd package compile -m {mode} -f {pkg}"
+                r_cmp = self.run_cmd([self.adb_path, "-s", serial, "shell", cmd_str], timeout=90)
+                out_txt = (r_cmp.get("stdout", "") or r_cmp.get("output", "")).strip()
+                logs.append(f"⚙️ {cmd_str} -> {out_txt}")
+                st = self.get_optimizer_status(serial).get("status")
+                if not adb_result_ok(r_cmp) or "failure" in out_txt.lower():
+                    return {"success": False, "error": f"Compile failed: {out_txt}", "logs": logs, "status": st}
+                return {"success": True, "message": f"ART compile ({mode}) complete for {pkg}", "logs": logs, "status": st}
+
+            elif tweak_id == "ram_boost":
+                before_r = self.run_cmd([self.adb_path, "-s", serial, "shell", "awk '/MemAvailable/{print $2}' /proc/meminfo"], timeout=5)
+                before_kb = int(before_r.get("stdout", "").strip()) if (before_r.get("stdout", "").strip().isdigit()) else 0
+                self.run_cmd([self.adb_path, "-s", serial, "shell", "am kill-all"], timeout=10)
+                self.run_cmd([self.adb_path, "-s", serial, "shell", "pm trim-caches 999999999999"], timeout=10)
+                after_r = self.run_cmd([self.adb_path, "-s", serial, "shell", "awk '/MemAvailable/{print $2}' /proc/meminfo"], timeout=5)
+                after_kb = int(after_r.get("stdout", "").strip()) if (after_r.get("stdout", "").strip().isdigit()) else before_kb
+                freed_mb = max(0, (after_kb - before_kb) // 1024)
+                logs.append(f"🧹 Killed background apps & trimmed caches (Free RAM: {after_kb / (1024*1024):.2f} GB, +{freed_mb} MB freed)")
+                st = self.get_optimizer_status(serial).get("status")
+                return {"success": True, "message": f"RAM Boosted! Free: {after_kb / (1024*1024):.2f} GB (+{freed_mb} MB)", "logs": logs, "status": st}
+
+            elif tweak_id == "touch_network_boost":
+                for c in [
+                    "settings put global wifi_scan_always_enabled 0",
+                    "settings put system pointer_speed 7",
+                    "settings put secure long_press_timeout 250",
+                ]:
+                    err = self._adb_shell_write(serial, c, timeout=6)
+                    if err:
+                        logs.append(f"❌ {err}")
+                        return {"success": False, "error": err, "logs": logs}
+                logs.append("📶 Wi-Fi background scanning disabled (reduces ping spikes) & Touch/Pointer speed boosted!")
+                st = self.get_optimizer_status(serial).get("status")
+                return {"success": True, "message": "Low-Ping & Touch Response Boost applied!", "logs": logs, "status": st}
+
+            elif tweak_id == "restore_touch_network":
+                for c in [
+                    "settings put global wifi_scan_always_enabled 1",
+                    "settings put system pointer_speed 0",
+                    "settings put secure long_press_timeout 400",
+                ]:
+                    err = self._adb_shell_write(serial, c, timeout=6)
+                    if err:
+                        return {"success": False, "error": err, "logs": [err]}
+                logs.append("✅ Default Wi-Fi scan & touch settings restored.")
+                st = self.get_optimizer_status(serial).get("status")
+                return {"success": True, "message": "Default touch & network settings restored", "logs": logs, "status": st}
+
+            elif tweak_id == "gpu_driver_boost":
+                err = self._adb_shell_write(serial, "settings put global updatable_driver_all_apps 1", timeout=6)
+                if err:
+                    logs.append(f"❌ {err}")
+                    return {"success": False, "error": err, "logs": logs}
+                vk = self.run_cmd([self.adb_path, "-s", serial, "shell", "setprop debug.hwui.renderer skiavk"], timeout=5)
+                if adb_result_ok(vk):
+                    logs.append("🎨 Game GPU Driver enabled + HWUI Vulkan (skiavk) requested.")
+                else:
+                    logs.append("🎨 Game GPU Driver enabled (updatable_driver_all_apps=1).")
+                st = self.get_optimizer_status(serial).get("status")
+                return {"success": True, "message": "Game GPU Driver enabled!", "logs": logs, "status": st}
+
+            elif tweak_id == "restore_gpu_driver":
+                err = self._adb_shell_write(serial, "settings put global updatable_driver_all_apps 0", timeout=6)
+                if err:
+                    return {"success": False, "error": err, "logs": [err]}
+                self.run_cmd([self.adb_path, "-s", serial, "shell", "settings delete global game_driver_all_apps"], timeout=5)
+                logs.append("✅ Default GPU driver restored.")
+                st = self.get_optimizer_status(serial).get("status")
+                return {"success": True, "message": "Default GPU driver restored", "logs": logs, "status": st}
+
+            elif tweak_id == "restore_all_defaults":
+                for tid, val in [
+                    ("restore_refresh", None),
+                    ("set_animation", "1.0"),
+                    ("set_private_dns", "off"),
+                    ("restore_touch_network", None),
+                    ("restore_gpu_driver", None),
+                ]:
+                    sub = self.apply_optimizer_tweak(serial, tid, val)
+                    logs.extend(sub.get("logs", []))
+                # Best-effort Xiaomi Joyose restore
+                self.apply_optimizer_tweak(serial, "enable_joyose", None)
+                st = self.get_optimizer_status(serial).get("status")
+                logs.append("🔄 All optimizer settings restored to stock defaults.")
+                return {"success": True, "message": "All optimizer settings restored to defaults!", "logs": logs, "status": st}
+
             err_msg = f"Unknown tweak: {tweak_id}"
             logs.append(f"❌ {err_msg}")
             return {"success": False, "error": err_msg, "logs": logs}
         except Exception as e:
             logs.append(f"❌ Optimizer error: {e}")
             return {"success": False, "error": str(e), "logs": logs}
+
+    def list_third_party_packages(self, serial: str) -> Dict[str, Any]:
+        """Lists installed third-party packages for the Game Mode / ART Compiler picker."""
+        try:
+            dev_err = self._require_adb_device(serial)
+            if dev_err:
+                return {"success": False, "error": dev_err}
+            r = self.run_cmd([self.adb_path, "-s", serial, "shell", "pm list packages -3"], timeout=10)
+            if not adb_result_ok(r):
+                return {"success": False, "error": r.get("output", "Failed to list packages")}
+            pkgs = []
+            for line in (r.get("stdout", "") or "").splitlines():
+                line = line.strip()
+                if line.startswith("package:"):
+                    pkgs.append(line[8:].strip())
+            pkgs.sort()
+            return {"success": True, "packages": pkgs}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def get_live_fps_metrics(self, serial: str) -> Dict[str, Any]:
+        """Reads live foreground app, gfxinfo frame stats, refresh rate, and battery temp via ADB."""
+        try:
+            dev_err = self._require_adb_device(serial)
+            if dev_err:
+                return {"success": False, "error": dev_err}
+            cmd = (
+                "TOP_PKG=$(dumpsys window 2>/dev/null | grep -m1 -E 'mCurrentFocus|mFocusedApp' | grep -oE '[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+' | head -n1); "
+                "if [ -z \"$TOP_PKG\" ]; then TOP_PKG=$(dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' | sed -n 's/.* \\([A-Za-z0-9_.]*\\)\\/.*/\\1/p'); fi; "
+                "echo TOP_PKG=$TOP_PKG; "
+                "dumpsys battery 2>/dev/null | grep -E 'temperature:|level:'; "
+                "echo DISP_FPS=$(dumpsys display 2>/dev/null | grep -m1 -oE 'fps=[0-9.]+' | head -n1); "
+                "if [ -n \"$TOP_PKG\" ]; then dumpsys gfxinfo \"$TOP_PKG\" 2>/dev/null | grep -E 'Total frames rendered:|Janky frames:|90th percentile:|95th percentile:|99th percentile:'; fi"
+            )
+            r = self.run_cmd([self.adb_path, "-s", serial, "shell", cmd], timeout=12)
+            if not adb_result_ok(r):
+                return {"success": False, "error": r.get("output", "Failed to read live FPS metrics")}
+            out = r.get("stdout", "") or ""
+            top_pkg = "Unknown"
+            temp_c = None
+            level = None
+            target_fps = 60.0
+            total_frames = 0
+            jank_pct = 0.0
+            p95_ms = 0.0
+
+            for line in out.splitlines():
+                s = line.strip()
+                if s.startswith("TOP_PKG="):
+                    val = s.split("=", 1)[1].strip()
+                    if val:
+                        top_pkg = val
+                elif s.startswith("temperature:"):
+                    m = re.search(r"(-?\d+)", s)
+                    if m:
+                        temp_c = round(int(m.group(1)) / 10.0, 1)
+                elif s.startswith("level:"):
+                    m = re.search(r"(\d+)", s)
+                    if m:
+                        level = int(m.group(1))
+                elif s.startswith("DISP_FPS="):
+                    m = re.search(r"([0-9.]+)", s)
+                    if m:
+                        target_fps = float(m.group(1))
+                elif "Total frames rendered:" in s:
+                    m = re.search(r"(\d+)", s)
+                    if m:
+                        total_frames = int(m.group(1))
+                elif "Janky frames:" in s:
+                    m = re.search(r"\(([0-9.]+)%\)", s)
+                    if m:
+                        jank_pct = float(m.group(1))
+                elif "95th percentile:" in s:
+                    m = re.search(r"([0-9.]+)ms", s)
+                    if m:
+                        p95_ms = float(m.group(1))
+
+            # Estimate effective FPS from display refresh & jank / frametime
+            est_fps = target_fps
+            if p95_ms > 0:
+                frame_budget = 1000.0 / max(target_fps, 1.0)
+                if p95_ms > frame_budget:
+                    est_fps = max(15.0, min(target_fps, round(1000.0 / p95_ms, 1)))
+            if jank_pct > 0:
+                est_fps = round(est_fps * max(0.3, 1.0 - (jank_pct / 100.0) * 0.5), 1)
+            else:
+                est_fps = round(est_fps, 1)
+
+            return {
+                "success": True,
+                "metrics": {
+                    "top_app": top_pkg,
+                    "fps": est_fps,
+                    "target_fps": round(target_fps, 1),
+                    "jank_pct": jank_pct,
+                    "p95_ms": p95_ms,
+                    "total_frames": total_frames,
+                    "temp_c": temp_c,
+                    "battery_level": level,
+                }
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     # =========================================================================
     # 🔋 FEATURE 5: REAL BATTERY HEALTH, ANTI-SCAM & HARDWARE INSPECTOR
@@ -9225,6 +9646,24 @@ start "" "{target_exe}"
         health_map = {"1": "Unknown", "2": "Good", "3": "Overheat", "4": "Dead", "5": "Over Voltage", "6": "Unspecified Failure", "7": "Cold"}
 
         watts = round(abs(current_ma) * volt_v / 1000.0, 1) if (current_ma is not None and volt_v > 0) else None
+        ac_on = "AC powered: true" in b_out
+        usb_on = "USB powered: true" in b_out
+        wl_on = "Wireless powered: true" in b_out
+        charging_source = "AC Charger" if ac_on else ("Wireless" if wl_on else ("USB (PC)" if usb_on else "Unplugged"))
+
+        cc_m = re.search(r"Charge counter:\s*(\d+)", b_out)
+        charge_counter_mah = round(int(cc_m.group(1)) / 1000.0) if cc_m else None
+        est_time_full = "N/A"
+        b_stat = status_map.get(status.group(1) if status else "3", "Discharging")
+        if b_stat == "Charging" and current_ma is not None and abs(current_ma) > 50 and (full_mah or design_mah) and charge_counter_mah is not None:
+            target_mah = full_mah or design_mah
+            rem_mah = max(0, target_mah - charge_counter_mah)
+            mins = round((rem_mah / abs(current_ma)) * 60)
+            est_time_full = f"~{mins // 60}h {mins % 60}m" if mins >= 60 else f"~{mins} min"
+        elif b_stat == "Full":
+            est_time_full = "Full (100%)"
+        elif b_stat == "Discharging":
+            est_time_full = "Discharging"
 
         data["battery"] = {
             "level": int(level.group(1)) if level else "--",
@@ -9235,7 +9674,10 @@ start "" "{target_exe}"
             "watts": watts,
             "design_mah": design_mah,
             "full_mah": full_mah,
-            "status": status_map.get(status.group(1) if status else "3", "Discharging"),
+            "charge_counter_mah": charge_counter_mah,
+            "charging_source": charging_source,
+            "est_time_full": est_time_full,
+            "status": b_stat,
             "health_status": health_map.get(health.group(1) if health else "2", "Good"),
             "health_pct": health_pct,
             "cycles": cycles if cycles is not None else "N/A",
@@ -9481,9 +9923,12 @@ start "" "{target_exe}"
 
         # --- 4. Authenticity & Anti-Scam Verdict ---
         warnings = []
-        is_unlocked = (vboot in ("orange", "yellow", "red")) or (flash_lock == "0")
-        if is_unlocked:
+        is_prop_unlocked = (vboot in ("orange", "yellow", "red")) or (flash_lock == "0")
+        is_unlocked = is_prop_unlocked or has_root
+        if is_prop_unlocked:
             warnings.append("Bootloader is Unlocked")
+        elif has_root:
+            warnings.append("Bootloader Unlocked (Props Spoofed by Root/Module)")
         if warranty_bit == "1":
             warnings.append("Knox / Warranty Bit Tripped (0x1)")
         if has_root:
@@ -9514,7 +9959,7 @@ start "" "{target_exe}"
             "status": auth_status,
             "title": auth_title,
             "desc": auth_desc,
-            "bootloader": "Unlocked" if is_unlocked else ("Locked (Official)" if flash_lock == "1" or vboot == "green" else "Unknown"),
+            "bootloader": "Unlocked" if is_prop_unlocked else ("Unlocked (Root Spoofed)" if has_root else ("Locked (Official)" if flash_lock == "1" or vboot == "green" else "Unknown")),
             "verified_boot": vboot.upper() if vboot else "UNKNOWN",
             "rooted": "Yes (Rooted)" if has_root else "No (Clean)",
             "warnings": warnings
@@ -9568,7 +10013,141 @@ start "" "{target_exe}"
             "age_months_est": age_months
         }
 
+        # --- 6. Deep GPU, CPU Clocks, Display HDR/DPI, Kernel, SELinux, Uptime & Partitions ---
+        deep_cmd = (
+            "echo KERNEL=$(uname -r); "
+            "echo SELINUX=$(getenforce 2>/dev/null); "
+            "echo UPTIME=$(uptime -p 2>/dev/null); "
+            "echo DENSITY=$(wm density 2>/dev/null | head -n 1); "
+            "echo GLES=$(dumpsys SurfaceFlinger 2>/dev/null | grep -m1 'GLES:'); "
+            "echo CPU_CUR=$(cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | tr '\\n' ' '); "
+            "echo AB=$(getprop ro.build.ab_update); "
+            "echo DYN=$(getprop ro.boot.dynamic_partitions); "
+            "echo DISP_LINE=$(dumpsys display 2>/dev/null | grep -m1 'supportedRefreshRates')"
+        )
+        deep_res = self.run_cmd([self.adb_path, "-s", serial, "shell", deep_cmd], timeout=10)
+        d_vals = {}
+        for line in (deep_res.get("stdout", "") or "").splitlines():
+            if "=" in line:
+                dk, dv = line.split("=", 1)
+                d_vals[dk.strip()] = dv.strip()
+
+        gles_raw = d_vals.get("GLES", "")
+        gpu_model = "N/A"
+        if "GLES:" in gles_raw:
+            parts = [p.strip() for p in gles_raw.replace("GLES:", "").split(",")]
+            if len(parts) >= 3:
+                gl_ver = re.search(r"OpenGL ES [0-9.]+", parts[2])
+                gpu_model = f"{parts[0]} {parts[1]}" + (f" ({gl_ver.group(0)})" if gl_ver else "")
+            elif len(parts) >= 2:
+                gpu_model = f"{parts[0]} {parts[1]}"
+        data["soc"]["gpu"] = gpu_model
+
+        cpu_freqs_raw = [int(x) for x in d_vals.get("CPU_CUR", "").split() if x.isdigit()]
+        if cpu_freqs_raw:
+            freq_counts = Counter(cpu_freqs_raw)
+            clock_parts = []
+            for khz, cnt in sorted(freq_counts.items()):
+                mhz = khz / 1000.0
+                lbl = f"{mhz / 1000.0:.2f} GHz" if mhz >= 1000 else f"{int(round(mhz))} MHz"
+                clock_parts.append(f"{cnt}× {lbl}")
+            data["soc"]["cpu_clocks"] = " | ".join(clock_parts)
+        else:
+            data["soc"]["cpu_clocks"] = "N/A"
+
+        dens_m = re.search(r"(\d+)", d_vals.get("DENSITY", ""))
+        density_str = f"{dens_m.group(1)} dpi" if dens_m else "N/A"
+        disp_line = d_vals.get("DISP_LINE", "")
+        hz_m = re.search(r"supportedRefreshRates\s*\[([^\]]+)\]", disp_line)
+        hz_str = "N/A"
+        if hz_m:
+            hz_nums = sorted({int(round(float(x.strip()))) for x in hz_m.group(1).split(",") if x.strip()}, reverse=True)
+            hz_str = " / ".join(f"{h}Hz" for h in hz_nums)
+        hdr_m = re.search(r"mSupportedHdrTypes=\[([^\]]+)\]", disp_line)
+        hdr_map = {"1": "Dolby Vision", "2": "HDR10", "3": "HLG", "4": "HDR10+"}
+        hdr_str = "None"
+        if hdr_m:
+            hdr_list = [hdr_map[x.strip()] for x in hdr_m.group(1).split(",") if x.strip() in hdr_map]
+            if hdr_list:
+                hdr_str = ", ".join(hdr_list)
+        nit_m = re.search(r"mMaxLuminance=([0-9.]+)", disp_line)
+        if nit_m and float(nit_m.group(1)) > 0:
+            hdr_str += f" ({int(round(float(nit_m.group(1))))} nits)"
+
+        data["display"]["density"] = density_str
+        data["display"]["refresh_rates"] = hz_str
+        data["display"]["hdr"] = hdr_str
+
+        ab_upd = d_vals.get("AB", "").lower() == "true"
+        dyn_part = d_vals.get("DYN", "").lower() == "true"
+        part_str = "A/B Seamless + Dynamic" if (ab_upd and dyn_part) else ("A/B Seamless" if ab_upd else ("Dynamic" if dyn_part else "Legacy"))
+        uptime_raw = d_vals.get("UPTIME", "")
+        uptime_str = uptime_raw.split("load average:")[0].replace("up ", "").strip(" ,") if uptime_raw else "N/A"
+        data["system"] = {
+            "kernel": d_vals.get("KERNEL", "N/A") or "N/A",
+            "selinux": d_vals.get("SELINUX", "N/A") or "N/A",
+            "uptime": uptime_str or "N/A",
+            "partitions": part_str,
+        }
+
         return {"success": True, "partial": False, "diagnostics": data}
+
+    def export_hardware_report(self, serial: str, diagnostics: Dict[str, Any]) -> Dict[str, Any]:
+        """Exports the audited hardware & battery diagnostics report to Desktop/ROM_Flasher_Storage/Hardware_Reports."""
+        try:
+            reports_dir = get_storage_dir("Hardware_Reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            ident = (diagnostics or {}).get("identity", {})
+            model_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(ident.get("model") or serial or "Device")).strip("_") or "Device"
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            out_path = os.path.join(reports_dir, f"Hardware_Audit_{model_slug}_{ts}.txt")
+
+            bat = (diagnostics or {}).get("battery", {})
+            ram = (diagnostics or {}).get("ram", {})
+            sto = (diagnostics or {}).get("storage", {})
+            soc = (diagnostics or {}).get("soc", {})
+            disp = (diagnostics or {}).get("display", {})
+            auth = (diagnostics or {}).get("authenticity", {})
+            war = (diagnostics or {}).get("warranty", {})
+            sys_i = (diagnostics or {}).get("system", {})
+
+            lines = [
+                "============================================================",
+                "ROM FLASHER TOOL - HARDWARE & BATTERY AUDIT REPORT",
+                f"Generated: {time.strftime('%Y-%m-%d %H:%M:%S')} | Serial: {serial}",
+                "============================================================",
+                "",
+                "[BATTERY TELEMETRY]",
+                f"Level: {bat.get('level')}% | Real Health: {bat.get('health_pct')}% ({bat.get('health_status')})",
+                f"Status: {bat.get('status')} ({bat.get('charging_source')}) | Est Time: {bat.get('est_time_full')}",
+                f"Voltage: {bat.get('voltage_v')} V | Current: {bat.get('current_ma')} mA | Power: {bat.get('watts')} W",
+                f"Temp: {bat.get('temperature_c')} C | Cycles: {bat.get('cycles')} | Tech: {bat.get('technology')}",
+                f"Capacity: {bat.get('full_mah')} / {bat.get('design_mah')} mAh",
+                "",
+                "[SOC, GPU, RAM & STORAGE]",
+                f"Model: {ident.get('brand')} {ident.get('model')} ({ident.get('codename')})",
+                f"SoC: {soc.get('chipset')} | GPU: {soc.get('gpu')}",
+                f"Live CPU Clocks: {soc.get('cpu_clocks')}",
+                f"RAM: {ram.get('tier')} ({ram.get('total_gb')} GB) | Used: {ram.get('used_gb')} GB ({ram.get('used_pct')}%) | ZRAM: {ram.get('zram_gb')} GB",
+                f"Storage: {sto.get('flash_type')} | Free: {sto.get('free_gb')} / {sto.get('total_gb')} GB | Wear: {sto.get('wear_status')}",
+                "",
+                "[DISPLAY & SYSTEM]",
+                f"Panel: {disp.get('resolution')} | Density: {disp.get('density')} | Hz: {disp.get('refresh_rates')}",
+                f"HDR: {disp.get('hdr')}",
+                f"Kernel: {sys_i.get('kernel')} | SELinux: {sys_i.get('selinux')}",
+                f"Uptime: {sys_i.get('uptime')} | Partitions: {sys_i.get('partitions')}",
+                "",
+                "[AUTHENTICITY & WARRANTY]",
+                f"Verdict: {auth.get('title')} ({auth.get('desc')})",
+                f"Bootloader: {auth.get('bootloader')} | Verified Boot: {auth.get('verified_boot')} | Root: {auth.get('rooted')}",
+                f"Warranty: {war.get('status')}",
+                "============================================================",
+            ]
+            with open(out_path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+            return {"success": True, "path": out_path}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     def trigger_hardware_test(self, serial: str, test_type: str) -> Dict[str, Any]:
         """Triggers real physical hardware tests on the connected Android phone."""
