@@ -8551,8 +8551,8 @@ for ($i = 0; $i -lt 40; $i++) {{
 }}
 
 if ($replaced -and (Test-Path -LiteralPath $target)) {{
-    Remove-Item Env:_MEIPASS -ErrorAction SilentlyContinue
-    Remove-Item Env:_MEIPASS2 -ErrorAction SilentlyContinue
+    Get-ChildItem Env: | Where-Object {{ $_.Name -like '_PYI*' -or $_.Name -like '_MEI*' }} | Remove-Item -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
     Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
 }}
 
@@ -8570,9 +8570,11 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                     cflags = subprocess.CREATE_NEW_PROCESS_GROUP
                     if sys.platform == "win32":
                         cflags |= subprocess.CREATE_NO_WINDOW
+                    clean_env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEI"))}
                     subprocess.Popen(
                         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps1_path],
                         creationflags=cflags,
+                        env=clean_env,
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
