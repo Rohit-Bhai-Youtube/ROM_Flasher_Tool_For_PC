@@ -28,21 +28,34 @@ import webview
 import functools
 import inspect
 
-# Safe stdout/stderr streams to prevent 'NoneType' object has no attribute 'fileno' in windowed mode
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+os.environ.setdefault("PYTHONUTF8", "1")
+
+# Safe stdout/stderr streams to prevent 'NoneType' / cp1252 charmap errors in windowed mode
 class SafeStream(io.StringIO):
     def __init__(self):
         super().__init__()
         # Each stream gets its own valid devnull descriptor (no console required).
         self._fd = os.open(os.devnull, os.O_WRONLY)
+    @property
+    def encoding(self): return "utf-8"
+    @property
+    def errors(self): return "replace"
     def fileno(self): return self._fd
     def isatty(self): return False
     def flush(self): pass
 
 if sys.stdout is None or not hasattr(sys.stdout, 'fileno'):
     sys.stdout = SafeStream()
+elif hasattr(sys.stdout, 'reconfigure'):
+    try: sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    except Exception: pass
 
 if sys.stderr is None or not hasattr(sys.stderr, 'fileno'):
     sys.stderr = SafeStream()
+elif hasattr(sys.stderr, 'reconfigure'):
+    try: sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception: pass
 
 from backend import AndroidBridge, get_storage_dir
 
@@ -312,8 +325,8 @@ class Api:
         return bridge.reboot(serial, mode, target)
 
     @_serial_cleaned
-    def flash_partition(self, serial, partition, file_path, disable_avb=False):
-        return bridge.flash_partition(serial, partition, file_path, disable_avb)
+    def flash_partition(self, serial, partition, file_path="", disable_avb=False, slot_mode="auto"):
+        return bridge.flash_partition(serial, partition, file_path, disable_avb, slot_mode=slot_mode)
 
     @_serial_cleaned
     def boot_image(self, serial, file_path):
@@ -1009,14 +1022,24 @@ class Api:
         clean_serial = _clean_serial(serial)
         if not clean_serial:
             return {"success": False, "error": "Invalid or missing target device serial."}
-        limit = _bounded_int(duration, 5, 180)
-        if limit is None:
-            return {"success": False, "error": "Recording duration must be a whole number from 5 to 180 seconds."}
+        try:
+            dur_int = int(duration)
+        except (TypeError, ValueError):
+            dur_int = -1
+        if dur_int != 0 and (dur_int < 5 or dur_int > 180):
+            return {"success": False, "error": "Recording duration must be 0 (Unlimited) or 5-180 seconds."}
 
         def work():
-            return bridge.capture_screen_recording(clean_serial, limit)
+            return bridge.capture_screen_recording(clean_serial, dur_int)
         self._run_async(work, "onScreenRecordingComplete", extra_args=[run_id] if run_id is not None else None)
         return {"status": "started", "run_id": run_id}
+
+    @_serial_cleaned
+    def stop_screen_recording(self, serial):
+        clean_serial = _clean_serial(serial)
+        if not clean_serial:
+            return {"success": False, "error": "Invalid or missing target device serial."}
+        return bridge.stop_screen_recording(clean_serial)
 
     # 💀 FEATURE 9: EMERGENCY EDL & BROM UNBRICK APIS
     def detect_emergency_com_ports(self):

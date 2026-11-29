@@ -30,7 +30,7 @@ if sys.platform == "win32":
     import msvcrt
 
 # Application Version & GitHub Update Metadata
-APP_VERSION = "v2.6.0"
+APP_VERSION = "v2.7.0"
 GITHUB_REPO = "Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
@@ -731,6 +731,18 @@ def extract_payload_images(source_path: str, out_dir: str, target_names: Optiona
         return _dump(pf, os.path.getsize(source_path))
 
 
+def _is_harmless_fastboot_probe(line: str) -> bool:
+    """True for benign fastboot super-partition fetch probes on devices without `fetch` support."""
+    low = (line or "").strip().lower()
+    if not low:
+        return False
+    if "fetching super" in low or "fetch:super" in low:
+        return True
+    if "failed to fetch first" in low and "super partition" in low:
+        return True
+    return False
+
+
 def clean_fastboot_log(output: str) -> List[str]:
     """
     Cleans fastboot stdout/stderr by collapsing only known harmless F2FS/debug noise.
@@ -741,6 +753,8 @@ def clean_fastboot_log(output: str) -> List[str]:
     for line in raw_lines:
         raw = line.strip()
         if not raw or raw in ['""', "''", '"', "'"]:
+            continue
+        if _is_harmless_fastboot_probe(raw):
             continue
         # Real failures are never filtered or collapsed: show the raw line to the user.
         raw_low = raw.lower()
@@ -805,7 +819,10 @@ def fastboot_result_ok(res: Dict[str, Any]) -> bool:
     """
     if not isinstance(res, dict) or not res.get("success"):
         return False
-    raw = f"{res.get('stdout', '')}\n{res.get('stderr', '')}\n{res.get('output', '')}"
+    raw = "\n".join(
+        ln for ln in f"{res.get('stdout', '')}\n{res.get('stderr', '')}\n{res.get('output', '')}".splitlines()
+        if not _is_harmless_fastboot_probe(ln)
+    )
     if re.search(r'\bFAILED\b|\berror\s*:', raw, re.I):
         return False
     if re.search(r'remote:\s*(?!\s*OKAY\b)', raw, re.I):
@@ -1262,18 +1279,30 @@ def is_recovery_zip(path: str) -> bool:
 
 
 def source_identity(path: str, include_hash: bool = True, strong: bool = False) -> str:
-    """Cache key: path + size + mtime; strong=True adds ns timestamps/inode and a content hash."""
+    """Cache key: path + size + mtime; strong=True adds ns timestamps/inode and a fast content fingerprint."""
     try:
         st = os.stat(path)
         ident = f"{os.path.normcase(os.path.abspath(path))}|{st.st_size}|{int(st.st_mtime)}"
         if strong:
             ident += f"|{st.st_mtime_ns}|{st.st_ctime_ns}|{st.st_ino}"
-        if include_hash and (strong or (0 < st.st_size <= 128 * 1024 * 1024)):
+        if include_hash and st.st_size > 0:
             try:
                 h = hashlib.sha256()
-                with open(path, "rb") as fh:
-                    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-                        h.update(chunk)
+                if st.st_size <= 64 * 1024 * 1024:
+                    with open(path, "rb") as fh:
+                        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                            h.update(chunk)
+                elif strong:
+                    # Fast 3 MB sampled fingerprint (head + mid + tail) avoids multi-GB pre-reads
+                    sample = 1024 * 1024
+                    with open(path, "rb") as fh:
+                        h.update(fh.read(sample))
+                        mid = max(0, (st.st_size // 2) - (sample // 2))
+                        fh.seek(mid)
+                        h.update(fh.read(sample))
+                        tail = max(0, st.st_size - sample)
+                        fh.seek(tail)
+                        h.update(fh.read(sample))
                 ident += "|" + h.hexdigest()
             except Exception:
                 pass
@@ -1380,11 +1409,6 @@ def extract_rom_archive(rom_path: str, dest: str, progress_cb=None) -> str:
                 elif tarfile.is_tarfile(joined):
                     kind, ext = "tar", ".tar.gz"
 
-        if kind and kind not in ("bin", "ofp"):
-            ok, why = verify_rom_archive(rom_path)
-            if not ok:
-                raise ValueError(f"Corrupt ROM archive: {why}")
-
         if kind == "zip":
             with zipfile.ZipFile(rom_path, "r") as zf:
                 names = zf.namelist()
@@ -1393,22 +1417,32 @@ def extract_rom_archive(rom_path: str, dest: str, progress_cb=None) -> str:
                     target = os.path.abspath(os.path.join(dest_abs, name))
                     if target != dest_abs and not target.startswith(dest_abs + os.sep):
                         continue
+                    if idx == 0 or idx % 10 == 0 or idx == len(names) - 1:
+                        _cb(f"Extracting: {os.path.basename(name) or name} ({idx + 1}/{len(names)})...", 85)
                     zf.extract(name, dest)
-                    if idx % 10 == 0 or idx == len(names) - 1:
-                        _cb(f"Extracting: {os.path.basename(name)} ({idx + 1}/{len(names)})...", 85)
         elif is_tar_kind(kind):
-            mode = "r:gz" if ext.lower() in (".tgz", ".tar.gz") else "r:"
-            with tarfile.open(rom_path, mode=mode) as tf:
-                members = tf.getmembers()
-                for idx, member in enumerate(members):
+            # Single-pass streaming mode ("r|*") starts extracting immediately at 0ms
+            # without scanning the entire .tgz/.tar.gz archive first via getmembers().
+            with tarfile.open(rom_path, mode="r|*") as tf:
+                for idx, member in enumerate(tf):
+                    if idx == 0 or idx % 4 == 0 or (member.size or 0) >= 10 * 1024 * 1024:
+                        _cb(f"Extracting: {os.path.basename(member.name) or member.name} ({idx + 1})...", 85)
                     tf.extract(member, dest, filter="data")
-                    if idx % 4 == 0 or idx == len(members) - 1:
-                        _cb(f"Extracting: {os.path.basename(member.name)} ({idx + 1}/{len(members)})...", 85)
         elif kind in ("7z", "rar"):
             if kind == "7z":
-                # py7zr is bundled into the exe — no 7-Zip / WinRAR install needed.
+                # Prefer native 7-Zip if installed (much faster for multi-GB ROMs); fall back to bundled py7zr.
+                unpacker = _find_unpacker(("7z.exe", "7za.exe", "7z"))
+                if unpacker:
+                    _cb(f"Extracting .7z archive with {os.path.basename(unpacker)}...", 85)
+                    flags = ["x", "-y", f"-o{dest}", rom_path]
+                    res = subprocess.run([unpacker] + flags, capture_output=True, text=True, timeout=1800)
+                    if res.returncode != 0:
+                        raise ValueError(f"7z extraction failed (exit {res.returncode}): {(res.stderr or res.stdout or '').strip()[:400]}")
+                    _cb("Extracted .7z archive.", 90)
+                    return original_path
                 try:
                     import py7zr
+                    _cb(f"Extracting .7z archive ({os.path.basename(rom_path)})...", 85)
                     with py7zr.SevenZipFile(rom_path, "r") as a:
                         a.extractall(path=dest)
                     _cb("Extracted .7z archive with the built-in 7z reader.", 90)
@@ -1438,13 +1472,8 @@ def extract_rom_archive(rom_path: str, dest: str, progress_cb=None) -> str:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-def parse_fastboot_script_commands(script_path: str, work_dir: str):
-    """
-    shlex-based parser for .sh/.bat/.cmd flash scripts. Returns (commands, warnings).
-    Handles echo/@echo prefixes, fastboot.exe / ./fastboot / full paths, chained
-    commands, options before the subcommand, relative image paths, shell and batch
-    variables, and strips .img from a partition token written as 'system_a.img'.
-    """
+def _parse_fastboot_line_commands(line: str, work_dir: str, lineno: int = 0):
+    """Parse a single script line into (list_of_command_dicts, list_of_warnings)."""
     commands = []
     warnings = []
     subcommands = {
@@ -1454,6 +1483,92 @@ def parse_fastboot_script_commands(script_path: str, work_dir: str):
     }
     fastboot_re = re.compile(r'(?:^|[\\/])fastboot(?:\.exe)?$', re.I)
     image_suffixes = (".img", ".img.xz", ".img.gz", ".zip", ".bin", ".md5")
+
+    line = line.strip()
+    if not line or line.startswith("#") or re.match(r'^@?echo(?:\s+|$|"|\')', line, re.I):
+        return commands, warnings
+    line = re.sub(r'^@+', '', line)
+    try:
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=";|&")
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        tokens = list(lexer)
+    except ValueError as e:
+        warnings.append(f"Line {lineno}: skipped malformed shell command ({e})")
+        return commands, warnings
+
+    segments = []
+    current = []
+    for tok in tokens:
+        if tok in ("&&", ";", "|", "&"):
+            if current:
+                segments.append(current)
+            current = []
+        else:
+            current.append(tok)
+    if current:
+        segments.append(current)
+
+    for seg in segments:
+        idx = next((i for i, t in enumerate(seg) if fastboot_re.search(t)), None)
+        if idx is None:
+            continue
+        after = seg[idx + 1:]
+        unknown_var = next((t for t in after if re.search(
+            r'\$(?:\{[^}]*\}|[A-Za-z_?@#*!0-9])|%[^%]+%', t)), None)
+        if unknown_var:
+            warnings.append(f"Line {lineno}: skipped command with unresolved variable {unknown_var!r}")
+            continue
+        cleaned = []
+        skip_next = False
+        for tok in after:
+            if skip_next:
+                skip_next = False
+                continue
+            if tok in ("-s", "-S"):
+                skip_next = True
+                continue
+            if tok.startswith("-s") and not tok.startswith("--") and len(tok) > 2:
+                continue
+            cleaned.append(tok)
+        if not cleaned:
+            continue
+        sub_idx = next((i for i, t in enumerate(cleaned) if t.lower() in subcommands), None)
+        if sub_idx is None:
+            warnings.append(f"Line {lineno}: no fastboot subcommand found; skipped")
+            continue
+        pre_opts = cleaned[:sub_idx]
+        rest = cleaned[sub_idx:]
+        resolved = []
+        for tok in rest:
+            if tok.lower().endswith(image_suffixes) or "/" in tok or "\\" in tok:
+                guess = tok if os.path.isabs(tok) else os.path.normpath(os.path.join(work_dir, tok))
+                if os.path.exists(guess) or not os.path.isabs(guess):
+                    tok = guess
+            resolved.append(tok)
+        if len(resolved) >= 2 and resolved[0].lower() == "flash":
+            target = os.path.basename(resolved[1])
+            if target.lower().endswith(image_suffixes):
+                for suffix in (".img.gz", ".img.xz", ".img", ".zip", ".bin", ".md5"):
+                    if target.lower().endswith(suffix):
+                        target = target[:-len(suffix)]
+                        break
+                resolved[1] = target
+        is_long = any(t.lower() in ("update", "flashall") for t in resolved[:2])
+        commands.append({
+            "tokens": pre_opts + resolved,
+            "timeout": 900 if is_long else 180,
+            "line": lineno,
+        })
+    return commands, warnings
+
+
+def parse_fastboot_script_commands(script_path: str, work_dir: str):
+    """
+    shlex-based parser for .sh/.bat/.cmd flash scripts. Returns (commands, warnings).
+    """
+    commands = []
+    warnings = []
     try:
         with open(script_path, "r", encoding="utf-8", errors="ignore") as sf:
             lines = sf.readlines()
@@ -1461,88 +1576,115 @@ def parse_fastboot_script_commands(script_path: str, work_dir: str):
         return commands, [f"Cannot read shell script: {e}"]
 
     for lineno, raw in enumerate(lines, 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if re.match(r'^@?echo\s+', line, re.I):
-            continue
-        line = re.sub(r'^@+', '', line)
-        try:
-            lexer = shlex.shlex(line, posix=True, punctuation_chars=";|&")
-            lexer.whitespace_split = True
-            lexer.commenters = "#"
-            tokens = list(lexer)
-        except ValueError as e:
-            warnings.append(f"Line {lineno}: skipped malformed shell command ({e})")
-            continue
-
-        segments = []
-        current = []
-        for tok in tokens:
-            if tok in ("&&", ";", "|", "&"):
-                if current:
-                    segments.append(current)
-                current = []
-            else:
-                current.append(tok)
-        if current:
-            segments.append(current)
-
-        for seg in segments:
-            idx = next((i for i, t in enumerate(seg) if fastboot_re.search(t)), None)
-            if idx is None:
-                continue
-            after = seg[idx + 1:]
-            unknown_var = next((t for t in after if re.search(
-                r'\$(?:\{[^}]*\}|[A-Za-z_?@#*!0-9])|%[^%]+%', t)), None)
-            if unknown_var:
-                warnings.append(f"Line {lineno}: skipped command with unresolved variable {unknown_var!r}")
-                continue
-            cleaned = []
-            skip_next = False
-            for tok in after:
-                if skip_next:
-                    skip_next = False
-                    continue
-                if tok in ("-s", "-S"):
-                    skip_next = True
-                    continue
-                if tok.startswith("-s") and not tok.startswith("--") and len(tok) > 2:
-                    continue
-                cleaned.append(tok)
-            if not cleaned:
-                continue
-            sub_idx = next((i for i, t in enumerate(cleaned) if t.lower() in subcommands), None)
-            if sub_idx is None:
-                warnings.append(f"Line {lineno}: no fastboot subcommand found; skipped")
-                continue
-            pre_opts = cleaned[:sub_idx]
-            rest = cleaned[sub_idx:]
-            resolved = []
-            for tok in rest:
-                if tok.lower().endswith(image_suffixes) or "/" in tok or "\\" in tok:
-                    guess = tok if os.path.isabs(tok) else os.path.normpath(os.path.join(work_dir, tok))
-                    if os.path.exists(guess) or not os.path.isabs(guess):
-                        tok = guess
-                resolved.append(tok)
-            # 'fastboot flash system_a.img system_a.img' must target partition system_a,
-            # not a nonexistent partition literally named system_a.img.
-            if len(resolved) >= 2 and resolved[0].lower() == "flash":
-                target = os.path.basename(resolved[1])
-                if target.lower().endswith(image_suffixes):
-                    # Keep the slot suffix: system_a.img -> system_a, not system.
-                    for suffix in (".img.gz", ".img.xz", ".img", ".zip", ".bin", ".md5"):
-                        if target.lower().endswith(suffix):
-                            target = target[:-len(suffix)]
-                            break
-                    resolved[1] = target
-            is_long = any(t.lower() in ("update", "flashall") for t in resolved[:2])
-            commands.append({
-                "tokens": pre_opts + resolved,
-                "timeout": 900 if is_long else 180,
-                "line": lineno,
-            })
+        cmds, warns = _parse_fastboot_line_commands(raw, work_dir, lineno)
+        commands.extend(cmds)
+        warnings.extend(warns)
     return commands, warnings
+
+
+def _expand_sh_vars(text: str, env_vars: Dict[str, str], last_rc: int = 0) -> str:
+    """Expand shell variables ($VAR, ${VAR}, $?, $*, $@) while preserving unknown literals."""
+    text = text.replace("$?", str(last_rc))
+    text = re.sub(r'"?\$[*@]"?', '', text)
+    def _repl(m):
+        name = m.group(1) or m.group(2)
+        if name in env_vars:
+            return env_vars[name]
+        return os.environ.get(name, "")
+    return re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)', _repl, text)
+
+
+def _eval_sh_condition(cond: str, env_vars: Dict[str, str], work_dir: str, last_rc: int = 0) -> bool:
+    """Evaluate common POSIX/bash [ ... ] / [[ ... ]] / test conditions in flash scripts."""
+    cond = cond.strip()
+    if "&&" in cond:
+        return all(_eval_sh_condition(p, env_vars, work_dir, last_rc) for p in cond.split("&&"))
+    if "||" in cond:
+        return any(_eval_sh_condition(p, env_vars, work_dir, last_rc) for p in cond.split("||"))
+    if cond.startswith("[[") and cond.endswith("]]"):
+        cond = cond[2:-2].strip()
+    elif cond.startswith("[") and cond.endswith("]"):
+        cond = cond[1:-1].strip()
+    elif cond.startswith("test "):
+        cond = cond[5:].strip()
+    expanded = _expand_sh_vars(cond, env_vars, last_rc)
+    try:
+        toks = shlex.split(expanded, posix=True)
+    except ValueError:
+        toks = expanded.split()
+    if not toks:
+        return False
+    negate = False
+    if toks[0] == "!":
+        negate = True
+        toks = toks[1:]
+    res = False
+    if len(toks) == 1:
+        res = bool(toks[0])
+    elif len(toks) == 2:
+        op, val = toks
+        if op == "-z":
+            res = (val == "")
+        elif op == "-n":
+            res = (val != "")
+        elif op in ("-f", "-e"):
+            p = val if os.path.isabs(val) else os.path.join(work_dir, val)
+            res = os.path.isfile(p) if op == "-f" else os.path.exists(p)
+        elif op == "-d":
+            p = val if os.path.isabs(val) else os.path.join(work_dir, val)
+            res = os.path.isdir(p)
+    elif len(toks) >= 3:
+        left, op, right = toks[0], toks[1], toks[2]
+        if op in ("=", "=="):
+            res = (left == right)
+        elif op == "!=":
+            res = (left != right)
+        elif op in ("-eq", "-ne", "-gt", "-ge", "-lt", "-le"):
+            try:
+                li, ri = int(left), int(right)
+                res = {"-eq": li == ri, "-ne": li != ri, "-gt": li > ri,
+                       "-ge": li >= ri, "-lt": li < ri, "-le": li <= ri}[op]
+            except ValueError:
+                res = False
+    return (not res) if negate else res
+
+
+def _parse_sh_read(line: str):
+    """If line is a shell `read` prompt, return (prompt_str, var_name); else None."""
+    s = line.strip()
+    if not re.match(r'^read(?:\s|$)', s):
+        return None
+    try:
+        toks = shlex.split(s, posix=True)
+    except ValueError:
+        toks = s.split()
+    prompt = ""
+    var_name = "REPLY"
+    i = 1
+    while i < len(toks):
+        t = toks[i]
+        if t == "-p" and i + 1 < len(toks):
+            prompt = toks[i + 1]
+            i += 2
+        elif t in ("-n", "-t", "-d", "-u") and i + 1 < len(toks):
+            i += 2
+        elif t.startswith("-"):
+            i += 1
+        else:
+            var_name = t
+            i += 1
+    return (prompt or "Enter your choice:", var_name)
+
+
+def _sh_case_matches(pattern_expr: str, value: str) -> bool:
+    """Match a shell case pattern like `1|clean)` or `y|Y|yes)` against value."""
+    import fnmatch
+    pat_str = pattern_expr.rstrip(")").strip()
+    for pat in pat_str.split("|"):
+        p = pat.strip().strip("\"'")
+        if p == "*" or fnmatch.fnmatchcase(value, p):
+            return True
+    return False
 
 
 def device_action_locked(fn):
@@ -1589,6 +1731,7 @@ class AndroidBridge:
         self._device_action_depth = 0
         self._device_action_busy_flag = threading.Event()
         self._auto_flash_cancel_event: Optional[threading.Event] = None
+        self._sh_input_queue: Optional[queue.Queue] = None
         self._setup_persistent_adb_keys()
 
     def _setup_persistent_adb_keys(self):
@@ -2318,7 +2461,8 @@ class AndroidBridge:
             return storage
         clean_folder_name = re.sub(r'[^A-Za-z0-9_.-]', '_', os.path.basename(rom_path)) or "rom"
         identity = source_identity(rom_path, strong=True)
-        extract_dest = os.path.join(storage["path"], f"{clean_folder_name}_{cache_key_for(rom_path)}")
+        ident_hash = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()[:16]
+        extract_dest = os.path.join(storage["path"], f"{clean_folder_name}_{ident_hash}")
         marker = extract_dest + ".complete"
 
         cache_ok = read_cache_marker(marker, identity) and os.path.isdir(extract_dest)
@@ -2433,6 +2577,234 @@ class AndroidBridge:
             return fastboot_result_ok(res)
         except:
             return False
+
+    def _execute_interactive_sh(self, script_path: str, work_dir: str, serial: str,
+                                _log, _cancel_check, _verify_final_boot, logs: list) -> Dict[str, Any]:
+        """Built-in interactive .sh flash interpreter supporting read/if/case menus and fastboot commands."""
+        _log(f"Executing Shell Flash Script (Interactive): {os.path.basename(script_path)}", 35)
+        try:
+            with open(script_path, "r", encoding="utf-8", errors="ignore") as sf:
+                raw_lines = sf.readlines()
+        except Exception as e:
+            err = f"Cannot read shell script: {e}"
+            _log(f"❌ Error: {err}", 0)
+            return {"success": False, "error": err, "logs": logs}
+
+        # Normalize inline `; then`, `; else`, `; fi`, `;;` into separate logical statements
+        stmts = []
+        for lineno, raw in enumerate(raw_lines, 1):
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            s = re.sub(r';\s*(then|else|elif|fi)\b', r'\n\1', s)
+            s = re.sub(r';;', '\n;;\n', s)
+            for part in s.splitlines():
+                p = part.strip()
+                if p and not p.startswith("#"):
+                    stmts.append((lineno, p))
+
+        env_vars: Dict[str, str] = {}
+        last_rc = 0
+        stack: List[Dict[str, Any]] = []
+        recent_menu_lines: List[str] = []
+        sh_failures: List[str] = []
+        commands_ok = 0
+        step_pct = 40
+        last_echo = ""
+        exit_rc = None
+
+        self._sh_input_queue = queue.Queue()
+        self.is_flashing = True
+        try:
+            total_stmts = max(1, len(stmts))
+            for idx, (lineno, stmt) in enumerate(stmts, 1):
+                _cancel_check("shell flash script")
+                parent_active = all(blk["active"] for blk in stack)
+
+                # Control-flow keywords
+                if re.match(r'^if\s+', stmt):
+                    cond = re.sub(r'^if\s+', '', stmt)
+                    cond = re.sub(r'\s*;?\s*then$', '', cond).strip()
+                    cond_ok = parent_active and _eval_sh_condition(cond, env_vars, work_dir, last_rc)
+                    stack.append({"type": "if", "parent": parent_active, "active": cond_ok, "matched": cond_ok})
+                    continue
+                if stmt == "then":
+                    continue
+                if re.match(r'^elif\s+', stmt):
+                    if stack and stack[-1]["type"] == "if":
+                        blk = stack[-1]
+                        cond = re.sub(r'^elif\s+', '', stmt)
+                        cond = re.sub(r'\s*;?\s*then$', '', cond).strip()
+                        if blk["parent"] and not blk["matched"]:
+                            cond_ok = _eval_sh_condition(cond, env_vars, work_dir, last_rc)
+                            blk["active"] = cond_ok
+                            blk["matched"] = cond_ok
+                        else:
+                            blk["active"] = False
+                    continue
+                if stmt == "else":
+                    if stack and stack[-1]["type"] == "if":
+                        blk = stack[-1]
+                        blk["active"] = blk["parent"] and not blk["matched"]
+                        blk["matched"] = True
+                    continue
+                if stmt == "fi":
+                    if stack and stack[-1]["type"] == "if":
+                        stack.pop()
+                    continue
+
+                m_case = re.match(r'^case\s+(.+?)\s+in$', stmt)
+                if m_case:
+                    val = _expand_sh_vars(m_case.group(1), env_vars, last_rc).strip().strip("\"'")
+                    stack.append({"type": "case", "parent": parent_active, "val": val, "active": False, "matched": False})
+                    continue
+                if stmt == "esac":
+                    if stack and stack[-1]["type"] == "case":
+                        stack.pop()
+                    continue
+                if stmt == ";;":
+                    if stack and stack[-1]["type"] == "case":
+                        stack[-1]["active"] = False
+                    continue
+                if stack and stack[-1]["type"] == "case" and re.match(r'^[^#\s][^)]*\)\s*$', stmt):
+                    blk = stack[-1]
+                    if blk["parent"] and not blk["matched"] and _sh_case_matches(stmt, blk["val"]):
+                        blk["active"] = True
+                        blk["matched"] = True
+                    else:
+                        blk["active"] = False
+                    continue
+
+                if not parent_active:
+                    continue
+
+                # Active statement execution
+                pct_now = min(96, 40 + int((idx / total_stmts) * 55))
+                step_pct = pct_now
+
+                # 1. echo / printf
+                m_echo = re.match(r'^(?:echo|printf)\s*(.*)$', stmt)
+                if m_echo:
+                    msg = _expand_sh_vars(m_echo.group(1).strip(), env_vars, last_rc)
+                    # Strip leading -e / -n flags and surrounding quotes
+                    msg = re.sub(r'^(-[en]+\s+)+', '', msg).strip()
+                    if (msg.startswith('"') and msg.endswith('"')) or (msg.startswith("'") and msg.endswith("'")):
+                        msg = msg[1:-1]
+                    msg = msg.replace("\\n", "").strip()
+                    if msg:
+                        last_echo = msg
+                        recent_menu_lines.append(msg)
+                        if len(recent_menu_lines) > 8:
+                            recent_menu_lines.pop(0)
+                        _log(msg, pct_now)
+                    continue
+
+                # 2. Interactive `read` prompt -> emit UI popup & wait for user choice
+                read_info = _parse_sh_read(stmt)
+                if read_info:
+                    prompt_txt, var_name = read_info
+                    prompt_txt = _expand_sh_vars(prompt_txt, env_vars, last_rc)
+                    ctx_text = "\n".join(recent_menu_lines[-6:])
+                    payload = json.dumps({"prompt": prompt_txt, "context": ctx_text})
+                    _log(f"__PROMPT_JSON__:{payload}", pct_now)
+                    _log(f"⌨️ [Interactive Prompt]: {prompt_txt}", pct_now)
+                    user_choice = None
+                    while user_choice is None:
+                        _cancel_check("shell flash script")
+                        try:
+                            user_choice = self._sh_input_queue.get(timeout=0.2)
+                        except queue.Empty:
+                            continue
+                    env_vars[var_name] = user_choice
+                    env_vars["REPLY"] = user_choice
+                    _log(f"▶ Selected option: {user_choice or '[Enter]'}", pct_now)
+                    continue
+
+                # 3. Variable assignment (VAR=val / export VAR=val)
+                m_assign = re.match(r'^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$', stmt)
+                if m_assign:
+                    vname, vval = m_assign.group(1), m_assign.group(2).strip()
+                    if not (vval.startswith("$(") or vval.startswith("`")):
+                        vval = _expand_sh_vars(vval, env_vars, last_rc).strip("\"'")
+                        env_vars[vname] = vval
+                    continue
+
+                # 4. sleep N
+                m_sleep = re.match(r'^sleep\s+([0-9.]+)', stmt)
+                if m_sleep:
+                    secs = min(float(m_sleep.group(1)), 30.0)
+                    end_t = time.time() + secs
+                    while time.time() < end_t:
+                        _cancel_check("shell flash script")
+                        time.sleep(0.1)
+                    continue
+
+                # 5. exit [N]
+                m_exit = re.match(r'^exit(?:\s+(-?\d+))?$', stmt)
+                if m_exit:
+                    exit_rc = int(m_exit.group(1)) if m_exit.group(1) is not None else 0
+                    break
+
+                # 6. Fastboot command (with optional `| grep ...` check)
+                expanded_stmt = _expand_sh_vars(stmt, env_vars, last_rc)
+                grep_pat = None
+                if "|" in expanded_stmt and "grep" in expanded_stmt.lower():
+                    fb_part, grep_part = expanded_stmt.split("|", 1)
+                    mg = re.search(r'grep(?:\s+-[a-zA-Z]+)*\s+["\']?([^"\']+)["\']?', grep_part)
+                    if mg:
+                        grep_pat = mg.group(1)
+                    expanded_stmt = fb_part.strip()
+
+                cmds, warns = _parse_fastboot_line_commands(expanded_stmt, work_dir, lineno)
+                for w in warns:
+                    _log(f"⚠️ {w}", pct_now)
+                for entry in cmds:
+                    _cancel_check("shell flash script")
+                    tokens = entry["tokens"]
+                    cmd_label = ' '.join(tokens[:3])
+                    _log(f"▶ fastboot {cmd_label} (line {entry['line']})", pct_now)
+                    r = self.run_cmd([self.fastboot_path, "-s", serial] + tokens, timeout=entry["timeout"])
+                    out_txt = r.get("output", "")
+                    if grep_pat is not None:
+                        last_rc = 0 if re.search(grep_pat, out_txt) else 1
+                        continue
+                    for cl in clean_fastboot_log(out_txt):
+                        _log(cl, pct_now)
+                    if fastboot_step_ok(r):
+                        commands_ok += 1
+                        last_rc = 0
+                    else:
+                        last_rc = 1
+                        sh_failures.append(f"line {entry['line']}: {cmd_label}")
+        finally:
+            self._sh_input_queue = None
+            self.is_flashing = False
+
+        if exit_rc is not None and exit_rc != 0:
+            err = last_echo or f"Shell flash script exited with code {exit_rc}"
+            _log(f"❌ Error: {err}", 0)
+            return {"success": False, "error": err, "logs": logs}
+        if sh_failures:
+            err = f"Shell flash command(s) failed: {', '.join(sh_failures)}"
+            _log(f"❌ Error: {err}", 0)
+            return {"success": False, "error": err, "logs": logs}
+        if commands_ok == 0:
+            err = "Shell flash script ran no successful fastboot command"
+            _log(f"❌ Error: {err}", 0)
+            return {"success": False, "error": err, "logs": logs}
+
+        fb_chk = self.run_cmd([self.fastboot_path, "-s", serial, "devices"], timeout=4)
+        if fastboot_devices_has_serial(fb_chk, serial):
+            rb = self.reboot(serial, "FASTBOOT", "system")
+            if not rb.get("success"):
+                err = f"Shell flash finished but reboot failed: {rb.get('error', rb.get('output', 'unknown'))}"
+                _log(f"❌ Error: {err}", 0)
+                return {"success": False, "error": err, "logs": logs}
+        boot_err = _verify_final_boot()
+        if boot_err:
+            return {"success": False, "error": boot_err, "logs": logs}
+        _log("🎉 Shell ROM Flash Completed Successfully!", 100)
+        return {"success": True, "logs": logs}
 
     def cancel_auto_flash(self) -> Dict[str, Any]:
         """Cancel only the active 1-click flash; never touches download/sideload flags."""
@@ -3371,55 +3743,9 @@ class AndroidBridge:
                 return {"success": False, "error": err, "logs": logs}
 
         if script_path and script_path.lower().endswith(".sh"):
-            _log(f"Executing Linux/AOSP Shell Flash Script natively: {os.path.basename(script_path)}", 35)
-            commands, parse_warnings = parse_fastboot_script_commands(script_path, work_dir)
-            for warning in parse_warnings:
-                _log(f"⚠️ {warning}", 38)
-            if not commands:
-                err = "Shell flash script contained no executable fastboot command"
-                _log(f"❌ Error: {err}", 0)
-                return {"success": False, "error": err, "logs": logs}
-            self.is_flashing = True
-            sh_failures = []
-            commands_ok = 0
-            try:
-                total_cmds = len(commands)
-                for idx, entry in enumerate(commands, 1):
-                    _cancel_check("shell flash script")
-                    tokens = entry["tokens"]
-                    pct_now = min(96, 40 + int((idx / total_cmds) * 55))
-                    cmd_label = ' '.join(tokens[:3])
-                    _log(f"▶ fastboot {cmd_label} (line {entry['line']})", pct_now)
-                    r = self.run_cmd([self.fastboot_path, "-s", serial] + tokens,
-                                     timeout=entry["timeout"])
-                    _log(r.get("output", "OK"), pct_now)
-                    if fastboot_step_ok(r):
-                        commands_ok += 1
-                    else:
-                        sh_failures.append(f"line {entry['line']}: {cmd_label}")
-            finally:
-                self.is_flashing = False
-            if sh_failures:
-                err = f"Shell flash command(s) failed: {', '.join(sh_failures)}"
-                _log(f"❌ Error: {err}", 0)
-                return {"success": False, "error": err, "logs": logs}
-            if commands_ok == 0:
-                err = "Shell flash script ran no successful fastboot command"
-                _log(f"❌ Error: {err}", 0)
-                return {"success": False, "error": err, "logs": logs}
-            # Some scripts reboot themselves; only issue a reboot if still in fastboot.
-            fb_chk = self.run_cmd([self.fastboot_path, "-s", serial, "devices"], timeout=4)
-            if fastboot_devices_has_serial(fb_chk, serial):
-                rb = self.reboot(serial, "FASTBOOT", "system")
-                if not rb.get("success"):
-                    err = f"Shell flash finished but reboot failed: {rb.get('error', rb.get('output', 'unknown'))}"
-                    _log(f"❌ Error: {err}", 0)
-                    return {"success": False, "error": err, "logs": logs}
-            boot_err = _verify_final_boot()
-            if boot_err:
-                return {"success": False, "error": boot_err, "logs": logs}
-            _log("🎉 Shell ROM Flash Completed Successfully!", 100)
-            return {"success": True, "logs": logs}
+            return self._execute_interactive_sh(
+                script_path, work_dir, serial, _log, _cancel_check, _verify_final_boot, logs
+            )
 
         if os.path.exists(script_path):
             _log(f"Analyzing OEM Fastboot Script: {os.path.basename(script_path)}", 30)
@@ -3786,7 +4112,8 @@ class AndroidBridge:
                 bat_output_lines + ([bat_out] if bat_out else []) + ([bat_err] if bat_err else []))
             hard_fail_lines = [
                 line.strip() for line in raw_bat_output.splitlines()
-                if re.search(r'\bFAILED\b|remote:|error:', line, re.I)
+                if not _is_harmless_fastboot_probe(line)
+                and re.search(r'\bFAILED\b|remote:|error:', line, re.I)
             ]
             for c_line in clean_fastboot_log(raw_bat_output):
                 if re.search(r'\bFAILED\b|remote:|error:', c_line, re.I):
@@ -6513,7 +6840,12 @@ pause
 
     # Interactive Script Input
     def send_flash_input(self, text: str = "") -> Dict[str, Any]:
-        """Sends user interactive choice (y/n/1/2/3/4/etc.) to running flash script stdin."""
+        """Sends user interactive choice (y/n/1/2/3/4/etc.) to running flash script stdin or .sh prompt queue."""
+        sh_q = getattr(self, "_sh_input_queue", None)
+        if sh_q is not None:
+            val = text.strip() if text else ""
+            sh_q.put(val)
+            return {"success": True, "output": f"Sent input: {val or 'Enter'}"}
         if getattr(self, "active_flash_proc", None) and self.active_flash_proc.poll() is None:
             try:
                 stdin = self.active_flash_proc.stdin
@@ -6532,22 +6864,42 @@ pause
         return {"success": False, "error": "No active flashing script running."}
 
     # Driver Toolkit
-    DRIVERS_PROJECT_URL = "https://github.com/Rohit-Bhai-Youtube/adb-fastboot-driver-toolkit"
+    def _run_elevated_driver_script(self, script_name: str, action_label: str) -> Dict[str, Any]:
+        """Launches bundled local driver PowerShell script in an elevated (Admin UAC) PowerShell window."""
+        if sys.platform != "win32":
+            return {"success": False, "error": f"{action_label} is only supported on Windows."}
+        app_root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        candidates = [
+            os.path.join(app_root, "drivers", script_name),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "drivers", script_name),
+            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "04_ADB_Fastboot_Driver", script_name),
+        ]
+        script_path = next((p for p in candidates if os.path.isfile(p)), None)
+        if not script_path:
+            return {"success": False, "error": f"Driver script '{script_name}' not found."}
+        try:
+            path_b64 = base64.b64encode(script_path.encode("utf-8")).decode("ascii")
+            ps_plain = (
+                "$ErrorActionPreference='Stop'\n"
+                f"$target=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{path_b64}'))\n"
+                "try { Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$target) -Verb RunAs -ErrorAction Stop } catch { exit 3 }"
+            )
+            ps_cmd = [
+                "powershell.exe", "-NoProfile", "-EncodedCommand",
+                base64.b64encode(ps_plain.encode("utf-16le")).decode("ascii"),
+            ]
+            res = self.run_cmd(ps_cmd, timeout=30)
+            if not res.get("success") or res.get("returncode", 0) != 0:
+                return {"success": False, "error": f"{action_label} cancelled or UAC permission denied."}
+            return {"success": True, "message": f"{action_label} launched in Admin PowerShell!", "output": f"Launched {script_name} as Administrator."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     def install_drivers(self) -> Dict[str, Any]:
-        msg = (
-            "Automatic elevated driver installation is disabled for safety (no remote script piping with admin). "
-            f"Please install the official Universal ADB/Fastboot driver manually from {self.DRIVERS_PROJECT_URL}: "
-            "download the release, extract it, right-click the installer and run as Administrator, then reconnect the device."
-        )
-        return {"success": False, "output": msg, "error": msg, "url": self.DRIVERS_PROJECT_URL}
+        return self._run_elevated_driver_script("install.ps1", "Driver Install")
 
     def uninstall_drivers(self) -> Dict[str, Any]:
-        msg = (
-            "Automatic elevated driver removal is disabled for safety (no remote script piping with admin). "
-            f"Please use Windows 'Apps & features' / Device Manager manually, or follow the official instructions at {self.DRIVERS_PROJECT_URL}."
-        )
-        return {"success": False, "output": msg, "error": msg, "url": self.DRIVERS_PROJECT_URL}
+        return self._run_elevated_driver_script("uninstall.ps1", "Driver Uninstall")
 
     @device_action_locked
     def fix_fastboot_driver(self) -> Dict[str, Any]:
@@ -6631,17 +6983,22 @@ try {
         return "is-userspace: yes" in res.get("output", "").lower()
 
     def check_and_clear_vabc_snapshot(self, serial: str) -> Dict[str, Any]:
-        """Cancel any dirty Virtual A/B snapshot before mutating fastboot operations."""
+        """Cancel any genuinely dirty Virtual A/B snapshot before mutating fastboot operations."""
         try:
             res = self.run_cmd([self.fastboot_path, "-s", serial, "getvar", "snapshot-update-status"], timeout=5)
-            m = re.search(r'snapshot-update-status:\s*([^\r\n]+)', res.get("output", ""), re.I)
+            out = res.get("output", "")
+            if not fastboot_result_ok(res):
+                return {"needed": False, "success": True, "output": ""}
+            m = re.search(r'snapshot-update-status:\s*([^\r\n]+)', out, re.I)
             status = (m.group(1).strip() if m else "").lower()
-            if status and status not in ("none", ""):
+            # Only real dirty VABC states require cancellation; "none", "unknown", or unsupported getvar do not.
+            dirty_states = ("merging", "snapshotted", "wait-for-merge", "initiated")
+            if status in dirty_states:
                 cancel_res = self.run_cmd([self.fastboot_path, "-s", serial, "snapshot-update", "cancel"], timeout=10)
                 ok = fastboot_result_ok(cancel_res) or "OKAY" in cancel_res.get("output", "").upper()
                 return {"needed": True, "success": ok, "output": cancel_res.get("output", "")}
-        except Exception as e:
-            return {"needed": False, "success": False, "error": str(e)}
+        except Exception:
+            return {"needed": False, "success": True, "output": ""}
         return {"needed": False, "success": True, "output": ""}
 
     def _ensure_fastboot_ready(self, serial: str, need_fastbootd: bool = False) -> Dict[str, Any]:
@@ -6700,54 +7057,134 @@ try {
         return {"success": True, "serial": serial, "product": fb_product,
                 "verified": verified, "unlocked": unlocked}
 
+    @staticmethod
+    def _create_empty_vbmeta_file() -> str:
+        """Create a standard 4096-byte AVB2 empty vbmeta.img (flags=3: verity+verification disabled)."""
+        buf = bytearray(4096)
+        buf[0:4] = b"AVB0"
+        struct.pack_into(">I", buf, 4, 1)    # required_libavb_version_major
+        struct.pack_into(">I", buf, 8, 0)    # required_libavb_version_minor
+        struct.pack_into(">I", buf, 120, 3)  # flags: HASHTREE_DISABLED (1) | VERIFICATION_DISABLED (2)
+        rel = b"avbtool 1.2.0"
+        buf[128:128 + len(rel)] = rel
+        tf = tempfile.NamedTemporaryFile(delete=False, prefix="vbmeta_empty_", suffix=".img")
+        tf.write(buf)
+        tf.close()
+        return tf.name
+
     @device_action_locked
-    def flash_partition(self, serial: str, partition: str, file_path: str, disable_avb: bool = False) -> Dict[str, Any]:
-        if not os.path.isfile(file_path):
-            return {"success": False, "output": f"Image file not found: {file_path}"}
-
-        p_base = normalize_partition_name(partition)
-        slot_m = re.search(r'_(a|b)$', str(partition).strip().lower())
-        suffix = slot_m.group(1) if slot_m else ""
-        is_super = p_base == "super"
-        is_dynamic = p_base in (
-            "system", "vendor", "product", "system_ext", "odm", "odm_dlkm",
-            "system_dlkm", "vendor_dlkm", "pvmfb",
-        ) or p_base.startswith("my_")
-        ready = self._ensure_fastboot_ready(serial, need_fastbootd=is_dynamic)
-        if not ready.get("success"):
-            return {"success": False, "output": ready.get("error", "Device not ready in Fastboot")}
-        serial = ready["serial"]
-
-        snap = self.check_and_clear_vabc_snapshot(serial)
-        if not snap.get("success"):
-            return {"success": False, "output": f"Cannot flash while a Virtual A/B snapshot is dirty: {snap.get('error') or snap.get('output', '')}"}
-
-        cmd = [self.fastboot_path, "-s", serial]
-        if disable_avb and p_base.startswith("vbmeta"):
-            cmd.extend(["--disable-verity", "--disable-verification"])
+    def flash_partition(self, serial: str, partition: str, file_path: str = "",
+                        disable_avb: bool = False, slot_mode: str = "auto") -> Dict[str, Any]:
+        raw_part = str(partition or "").strip()
+        is_empty_vbmeta = (raw_part.lower() == "vbmeta_empty" or str(file_path or "").strip() == "__EMPTY_VBMETA__")
+        temp_vbmeta = None
+        if is_empty_vbmeta:
+            temp_vbmeta = self._create_empty_vbmeta_file()
+            file_path = temp_vbmeta
+            raw_part = "vbmeta"
+            disable_avb = True
 
         try:
-            size = os.path.getsize(file_path)
-            lim_res = self.run_cmd([self.fastboot_path, "-s", serial, "getvar", "max-download-size"], timeout=5)
-            m_lim = re.search(r'max-download-size:\s*(\S+)', lim_res.get("output", ""), re.I)
-            if m_lim:
-                limit = int(m_lim.group(1), 0)
-                if limit > 0 and size > limit:
-                    chunk_mb = max(1, min(512 * 1024 * 1024, limit) // (1024 * 1024))
-                    cmd.extend(["-S", f"{chunk_mb}M"])
-        except Exception:
-            size = 0
+            if not file_path or not os.path.isfile(file_path):
+                return {"success": False, "output": f"Image file not found: {file_path}"}
 
-        # Dynamic partitions are flashed unsuffixed in fastbootd; static partitions keep their slot.
-        flash_target = p_base if is_dynamic or is_super else (f"{p_base}_{suffix}" if suffix else p_base)
-        cmd.extend(["flash", flash_target, file_path])
-        timeout = min(3600, max(900, int(size / (4 * 1024 * 1024)))) if size else 900
-        res = self.run_cmd(cmd, timeout=timeout)
-        res["raw_output"] = res.get("output", "")
-        res["success"] = fastboot_result_ok(res)
-        cleaned = clean_fastboot_log(res.get("output", ""))
-        res["output"] = "\n".join(cleaned) if cleaned else res.get("raw_output", "").strip()
-        return res
+            p_base = normalize_partition_name(raw_part)
+            slot_m = re.search(r'_(a|b)$', raw_part.lower())
+            explicit_suffix = slot_m.group(1) if slot_m else ""
+            slot_mode = (slot_mode or "auto").strip().lower()
+
+            is_super = p_base == "super"
+            is_dynamic = p_base in (
+                "system", "vendor", "product", "system_ext", "odm", "odm_dlkm",
+                "system_dlkm", "vendor_dlkm", "pvmfw",
+            ) or p_base.startswith("my_")
+            unslotted_parts = {
+                "super", "userdata", "metadata", "misc", "persist", "frp", "config",
+                "cache", "recovery_ramdisk", "erecovery_ramdisk", "boot_ramdisk",
+            }
+
+            ready = self._ensure_fastboot_ready(serial, need_fastbootd=is_dynamic)
+            if not ready.get("success"):
+                return {"success": False, "output": ready.get("error", "Device not ready in Fastboot")}
+            serial = ready["serial"]
+
+            snap = self.check_and_clear_vabc_snapshot(serial)
+            if not snap.get("success"):
+                return {"success": False, "output": f"Cannot flash while a Virtual A/B snapshot is dirty: {snap.get('error') or snap.get('output', '')}"}
+
+            # Determine A/B slot capability of connected device
+            cur_slot = (self._get_fastboot_var(serial, "current-slot") or "").strip().lower()
+            slot_cnt = (self._get_fastboot_var(serial, "slot-count") or "").strip()
+            has_slot_var = (self._get_fastboot_var(serial, f"has-slot:{p_base}") or "").strip().lower()
+            is_ab_device = (cur_slot in ("a", "b") or slot_cnt == "2" or has_slot_var == "yes")
+            if has_slot_var == "no" or p_base in unslotted_parts:
+                is_slotted_part = False
+            else:
+                is_slotted_part = is_ab_device
+
+            # Build target partition list according to slot_mode & device architecture
+            if explicit_suffix:
+                targets = [f"{p_base}_{explicit_suffix}"]
+            elif is_dynamic or is_super or not is_slotted_part:
+                targets = [p_base]
+            elif slot_mode == "both":
+                targets = [f"{p_base}_a", f"{p_base}_b"]
+            elif slot_mode in ("a", "b"):
+                targets = [f"{p_base}_{slot_mode}"]
+            else:
+                # "auto": flash active slot cleanly (standard across Xiaomi/OnePlus/Pixel/MTK/Qualcomm)
+                targets = [p_base]
+
+            base_opts = [self.fastboot_path, "-s", serial]
+            if disable_avb and p_base.startswith("vbmeta"):
+                base_opts.extend(["--disable-verity", "--disable-verification"])
+
+            try:
+                size = os.path.getsize(file_path)
+                lim_res = self.run_cmd([self.fastboot_path, "-s", serial, "getvar", "max-download-size"], timeout=5)
+                m_lim = re.search(r'max-download-size:\s*(\S+)', lim_res.get("output", ""), re.I)
+                if m_lim:
+                    limit = int(m_lim.group(1), 0)
+                    if limit > 0 and size > limit:
+                        chunk_mb = max(1, min(512 * 1024 * 1024, limit) // (1024 * 1024))
+                        base_opts.extend(["-S", f"{chunk_mb}M"])
+            except Exception:
+                size = 0
+
+            timeout = min(3600, max(900, int(size / (4 * 1024 * 1024)))) if size else 900
+            all_outputs = []
+            for target in targets:
+                cmd = base_opts + ["flash", target, file_path]
+                res = self.run_cmd(cmd, timeout=timeout)
+                ok = fastboot_result_ok(res)
+                cleaned = clean_fastboot_log(res.get("output", ""))
+                step_txt = "\n".join(cleaned) if cleaned else (res.get("output", "") or "").strip()
+                all_outputs.append(f"[{target}] {step_txt}" if len(targets) > 1 else step_txt)
+                if not ok:
+                    return {
+                        "success": False,
+                        "output": "\n".join(all_outputs),
+                        "raw_output": res.get("output", ""),
+                    }
+
+            mode_note = ""
+            if slot_mode == "both" and not is_slotted_part and is_ab_device is False:
+                mode_note = "\n(Note: Device is A-only; flashed single partition.)"
+            elif is_empty_vbmeta:
+                mode_note = f"\nBuilt-in Empty AVB2 vbmeta flashed to {', '.join(targets)} (verity + verification disabled)."
+
+            return {
+                "success": True,
+                "output": "\n".join(all_outputs) + mode_note,
+                "targets": targets,
+                "product": ready.get("product", ""),
+            }
+        finally:
+            if temp_vbmeta:
+                try:
+                    os.remove(temp_vbmeta)
+                except Exception:
+                    pass
 
     @device_action_locked
     def boot_image(self, serial: str, file_path: str) -> Dict[str, Any]:
@@ -7187,8 +7624,11 @@ try {
             err = "Selected ZIP is empty; refusing to sideload it."
             _emit(err, 0)
             return {"success": False, "error": err, "output": err, "code": -1}
-        zip_ok, zip_err = verify_rom_archive(file_path)
-        if not zip_ok:
+        try:
+            with zipfile.ZipFile(file_path, "r") as zf:
+                if not zf.namelist():
+                    raise ValueError("ZIP archive has no entries")
+        except Exception as zip_err:
             err = f"ZIP integrity check failed: {zip_err}"
             _emit(err, 0)
             return {"success": False, "error": err, "output": err, "code": -1}
@@ -7207,15 +7647,20 @@ try {
             return (st.get("stdout") or st.get("output") or "").strip().lower()
 
         state = _adb_state()
-        if state == "recovery":
+        if state in ("device", "recovery"):
+            _emit(f"Device is in {state} mode. Rebooting into ADB Sideload mode...", 5)
             self.run_cmd([self.adb_path, "-s", serial, "reboot", "sideload"], timeout=10)
             for _ in range(25):
+                if cancel_ev is not None and cancel_ev.is_set():
+                    break
                 time.sleep(1)
                 state = _adb_state()
                 if state == "sideload":
                     break
         if state != "sideload":
-            err = self._device_not_found_error(serial, "ADB sideload") + f" Current state: {state or 'unknown'}."
+            hint = (" On TWRP/OrangeFox, tap Advanced → ADB Sideload → Swipe to Start Sideload."
+                    if state == "recovery" else " Boot device into Recovery → Apply update from ADB / ADB Sideload.")
+            err = self._device_not_found_error(serial, "ADB sideload") + f" Current state: {state or 'unknown'}.{hint}"
             _emit(err, 0)
             return {"success": False, "error": err, "output": err, "code": -1}
 
@@ -8105,6 +8550,7 @@ if exist "{download_temp}" (
 )
 
 echo [3/3] Relaunching updated ROM Flasher Tool...
+set _MEIPASS=
 set _MEIPASS2=
 start "" "{target_exe}"
 
@@ -8120,11 +8566,13 @@ start "" "{target_exe}"
             def _trigger_restart():
                 time.sleep(0.8)
                 try:
+                    cflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                    if sys.platform == "win32":
+                        cflags |= subprocess.CREATE_NO_WINDOW
                     subprocess.Popen(
                         ["cmd.exe", "/c", bat_path],
-                        creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                        creationflags=cflags,
                         close_fds=True,
-                        shell=True
                     )
                 except Exception as ex:
                     print(f"Updater Popen error: {ex}")
@@ -10174,24 +10622,41 @@ start "" "{target_exe}"
     # 📺 FEATURE 6: IN-APP SCREEN MIRRORING & RECORDING (SCRCPY INTEGRATION)
     # =========================================================================
     def stop_screen_mirror(self) -> Dict[str, Any]:
-        """Terminate the tracked scrcpy process and remove its stderr log."""
+        """Forcefully terminate the tracked scrcpy process tree and any stray scrcpy.exe."""
         proc = getattr(self, "_scrcpy_proc", None)
         stopped = False
+        creation = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         if proc is not None and proc.poll() is None:
+            if sys.platform == "win32":
+                try:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], creationflags=creation, capture_output=True, timeout=5)
+                    stopped = True
+                except Exception:
+                    pass
             try:
                 proc.terminate()
-                proc.wait(timeout=5)
+                proc.wait(timeout=3)
                 stopped = True
             except Exception:
-                try: proc.kill()
-                except Exception: pass
+                try:
+                    proc.kill()
+                    stopped = True
+                except Exception:
+                    pass
+        if sys.platform == "win32":
+            try:
+                tk = subprocess.run(["taskkill", "/F", "/IM", "scrcpy.exe"], creationflags=creation, capture_output=True, timeout=5)
+                if tk.returncode == 0:
+                    stopped = True
+            except Exception:
+                pass
         self._scrcpy_proc = None
         log_path = getattr(self, "_scrcpy_err_log", None)
         if log_path:
             try: os.remove(log_path)
             except Exception: pass
             self._scrcpy_err_log = None
-        return {"success": True, "stopped": stopped}
+        return {"success": True, "stopped": stopped, "message": "Screen mirror stopped."}
 
     @device_action_locked
     def start_screen_mirror(self, serial: str, max_fps: int = 60, bitrate: str = "8M", progress_cb=None) -> Dict[str, Any]:
@@ -10361,54 +10826,84 @@ start "" "{target_exe}"
                 self._scrcpy_err_log = None
             return {"success": False, "error": str(e)}
 
+    def stop_screen_recording(self, serial: str) -> Dict[str, Any]:
+        """Gracefully stops active screenrecord on the Android device (SIGINT so MP4 finalizes cleanly)."""
+        self._stop_recording_flag = True
+        try:
+            self.run_cmd([self.adb_path, "-s", serial, "shell", "pkill -INT screenrecord || killall -INT screenrecord"], timeout=6)
+            return {"success": True, "message": "Stopping screen recording and saving MP4..."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     @device_action_locked
     def capture_screen_recording(self, serial: str, duration: int = 15) -> Dict[str, Any]:
-        """Records the exact selected device and verifies every ADB step before reporting success."""
+        """Records the exact selected device (timed or unlimited until stopped) and pulls MP4 to Desktop."""
         try:
             limit = int(duration)
         except (TypeError, ValueError):
             return {"success": False, "error": "Invalid recording duration."}
-        if limit < 5 or limit > 180:
-            return {"success": False, "error": "Recording duration must be between 5 and 180 seconds."}
+        if limit != 0 and (limit < 5 or limit > 180):
+            return {"success": False, "error": "Recording duration must be 0 (Unlimited) or 5-180 seconds."}
         adb_err = self._require_adb_device(serial)
         if adb_err:
             return {"success": False, "error": adb_err}
 
+        self._stop_recording_flag = False
         out_folder = get_storage_dir("Screen_Recordings")
         os.makedirs(out_folder, exist_ok=True)
         safe_serial = re.sub(r'[^a-zA-Z0-9._-]', '_', serial or 'device')
         run_tag = f"{os.getpid()}_{int(time.time() * 1000)}"
-        local_file = os.path.join(out_folder, f"rec_{safe_serial}_{run_tag}.mp4")
-        remote_file = f"/sdcard/flasher_rec_{run_tag}.mp4"
+        is_unlimited = (limit == 0)
+        remote_files = []
+        saved_files = []
 
         try:
-            self.run_cmd([self.adb_path, "-s", serial, "shell", f"rm -f {remote_file}"], timeout=10)
-            rec = self.run_cmd(
-                [self.adb_path, "-s", serial, "shell", f"screenrecord --time-limit {limit} {remote_file}"],
-                timeout=limit + 20,
-            )
-            if not adb_result_ok(rec):
-                return {"success": False, "error": f"screenrecord failed: {rec.get('output', '')[:300]}"}
-            pull = self.run_cmd([self.adb_path, "-s", serial, "pull", remote_file, local_file], timeout=max(90, limit + 45))
-            if not adb_result_ok(pull):
-                return {"success": False, "error": f"Could not download recording: {pull.get('output', '')[:300]}"}
-            if not os.path.isfile(local_file):
-                return {"success": False, "error": "Recording file was not created."}
-            size = os.path.getsize(local_file)
-            if size < 1024:
-                return {"success": False, "error": "Recording file is empty or too small."}
-            with open(local_file, "rb") as fh:
-                header = fh.read(12)
-            if b"ftyp" not in header:
-                return {"success": False, "error": "Downloaded file is not a valid MP4 recording."}
+            part = 1
+            while True:
+                seg_limit = 180 if is_unlimited else limit
+                remote_file = f"/sdcard/flasher_rec_{run_tag}_p{part}.mp4"
+                remote_files.append(remote_file)
+                self.run_cmd([self.adb_path, "-s", serial, "shell", f"rm -f {remote_file}"], timeout=8)
+                rec = self.run_cmd(
+                    [self.adb_path, "-s", serial, "shell", f"screenrecord --time-limit {seg_limit} {remote_file}"],
+                    timeout=seg_limit + 25,
+                )
+                # Give device 0.5s to flush MP4 header after SIGINT/exit
+                time.sleep(0.5)
+                if not is_unlimited or getattr(self, "_stop_recording_flag", False):
+                    if not adb_result_ok(rec) and not getattr(self, "_stop_recording_flag", False):
+                        if part == 1:
+                            return {"success": False, "error": f"screenrecord failed: {rec.get('output', '')[:300]}"}
+                    break
+                part += 1
+
+            total_bytes = 0
+            for idx, r_file in enumerate(remote_files, start=1):
+                suffix = f"_part{idx}" if len(remote_files) > 1 else ""
+                local_file = os.path.join(out_folder, f"rec_{safe_serial}_{run_tag}{suffix}.mp4")
+                pull = self.run_cmd([self.adb_path, "-s", serial, "pull", r_file, local_file], timeout=180)
+                if adb_result_ok(pull) and os.path.isfile(local_file) and os.path.getsize(local_file) >= 1024:
+                    with open(local_file, "rb") as fh:
+                        header = fh.read(12)
+                    if b"ftyp" in header:
+                        total_bytes += os.path.getsize(local_file)
+                        saved_files.append(local_file)
+
+            if not saved_files:
+                return {"success": False, "error": "Recording file was not created or is empty."}
+
+            size_mb = round(total_bytes / (1024 * 1024), 2)
             return {
                 "success": True,
-                "file": local_file,
-                "size_mb": round(size / (1024 * 1024), 2),
-                "message": f"Screen recording saved ({round(size/(1024*1024),2)} MB) to: {local_file}",
+                "file": saved_files[0],
+                "files": saved_files,
+                "size_mb": size_mb,
+                "message": f"Screen recording saved ({len(saved_files)} file(s), {size_mb} MB) to: {out_folder}",
             }
         finally:
-            self.run_cmd([self.adb_path, "-s", serial, "shell", f"rm -f {remote_file}"], timeout=10)
+            self._stop_recording_flag = False
+            for r_file in remote_files:
+                self.run_cmd([self.adb_path, "-s", serial, "shell", f"rm -f {r_file}"], timeout=8)
 
     # =========================================================================
     # 💀 FEATURE 9: QUALCOMM 9008 EDL & MEDIATEK BROM EMERGENCY UNBRICKING STUDIO

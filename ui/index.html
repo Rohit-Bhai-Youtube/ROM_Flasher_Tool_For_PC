@@ -1146,6 +1146,73 @@
     .log-msg-warn { color: #f59e0b; }
     .log-msg-error { color: #ff4757; font-weight: 600; }
 
+    /* Embedded Card Live Flashing Console (100% Card Width, AMOLED Glass) */
+    .inline-flash-console {
+      display: none;
+      flex-direction: column;
+      width: 100%;
+      margin-top: 14px;
+      background: rgba(5, 5, 8, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.55);
+      animation: fadeIn 0.18s ease-out;
+    }
+    .inline-flash-console.open {
+      display: flex;
+    }
+    .inline-console-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .inline-console-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #f8fafc;
+      letter-spacing: 0.4px;
+    }
+    .inline-console-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+    }
+    .inline-console-dot.done {
+      background: #34d399;
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+    }
+    .inline-console-dot.error {
+      background: #ff4757;
+      box-shadow: 0 0 8px rgba(255, 71, 87, 0.8);
+    }
+    .inline-console-body {
+      height: 210px;
+      overflow-y: auto;
+      padding: 10px 14px;
+      font-family: "Cascadia Code", "Consolas", monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: #e2e8f0;
+      user-select: text;
+    }
+    .inline-console-body::-webkit-scrollbar {
+      width: 6px;
+    }
+    .inline-console-body::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 3px;
+    }
+
     .terminal-cmd-bar {
       display: flex;
       padding: 8px 14px;
@@ -1497,6 +1564,7 @@
       display: flex;
       flex-direction: column;
       align-items: flex-start;
+      justify-content: center;
       gap: 4px;
       padding: 12px 16px;
       border-radius: 14px;
@@ -1507,6 +1575,29 @@
       font-family: inherit;
       transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
       overflow: hidden;
+    }
+
+    /* Single-line .btn buttons (no .btn-desc subtitle) must center both axes cleanly */
+    .btn:not(:has(.btn-desc)) {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-align: center;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .btn-secondary {
+      background: rgba(30, 41, 59, 0.72);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+    }
+    .btn-secondary:hover {
+      background: rgba(51, 65, 85, 0.9);
+      border-color: rgba(0, 242, 254, 0.45);
+      color: #ffffff;
     }
 
     .btn::before {
@@ -3894,7 +3985,7 @@
           <h1>ROM Flasher Tool</h1>
           <div class="brand-subtitle-row">
             <span class="brand-subtitle">ALL-IN-ONE TOOL</span>
-            <span class="version-pill-badge" id="appVersionPill" onclick="openUpdateModal()" title="ROM Flasher Tool Version • Click for Update Details">v2.6.0</span>
+            <span class="version-pill-badge" id="appVersionPill" onclick="openUpdateModal()" title="ROM Flasher Tool Version • Click for Update Details">v2.7.0</span>
           </div>
           <div class="brand-social-links">
             <button class="social-pill-btn yt-btn" onclick="window.pywebview.api.open_external_url('https://www.youtube.com/@Rom_Flasher')" title="Subscribe to ROM Flasher on YouTube">
@@ -3989,7 +4080,7 @@
         <!-- APPLE LIQUID GLASS UPDATE NOTIFICATION PILL -->
         <div id="updatePillBadge" class="apple-update-pill" style="display: none;" onclick="openUpdateModal()" title="New Update Available - Click to view details">
           <div class="update-pulse-dot"></div>
-          <span class="update-pill-text">✨ Update Available: <b id="updatePillVer">v2.6.0</b></span>
+          <span class="update-pill-text">✨ Update Available: <b id="updatePillVer">v2.7.0</b></span>
         </div>
       </div>
     </header>
@@ -4105,6 +4196,28 @@
                 <div class="neon-fill" id="autoFlashBar"></div>
               </div>
             </div>
+
+            <!-- Embedded Live Flashing Console (Auto Flasher) -->
+            <div class="inline-flash-console" id="autoFlashInlineConsole">
+              <div class="inline-console-header">
+                <div class="inline-console-title-wrap">
+                  <span class="inline-console-dot" id="autoFlashInlineConsoleDot"></span>
+                  <span>LIVE AUTO-FLASH CONSOLE</span>
+                  <span id="autoFlashInlineConsoleBadge" class="opt-status-tag">Ready</span>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 10.5px;" onclick="clearInlineConsole('autoFlashInlineConsole')">Clear</button>
+                  <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 10.5px;" onclick="closeInlineFlashConsole('autoFlashInlineConsole')">Hide</button>
+                </div>
+              </div>
+              <div class="terminal-prompt-bar" id="autoFlashInlinePromptBar" style="display: none;">
+                <span style="color: #fbbf24; font-size: 11px; font-weight: 700;">SCRIPT PROMPT:</span>
+                <button class="glass-pill-btn emerald" style="height: 24px; padding: 0 10px; font-size: 11px;" onclick="sendPromptChoice('y')">Yes (y)</button>
+                <button class="glass-pill-btn danger" style="height: 24px; padding: 0 10px; font-size: 11px;" onclick="sendPromptChoice('n')">No (n)</button>
+                <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 11px;" onclick="sendPromptChoice('')">Enter</button>
+              </div>
+              <div class="inline-console-body" id="autoFlashInlineConsoleOutput"></div>
+            </div>
           </div>
 
           <!-- Individual Partition Flasher -->
@@ -4118,73 +4231,173 @@
                 </div>
               </div>
             </div>
-            <div class="form-row">
-              <div class="form-group" style="max-width: 280px; position: relative;">
-                <span class="form-label">Target Partition</span>
-                <select class="form-select" id="partSelect" style="display: none;">
+            <div class="form-row" style="flex-wrap: wrap; gap: 10px;">
+              <div class="form-group" style="min-width: 240px; max-width: 290px; position: relative;">
+                <span class="form-label">Target Partition (Universal)</span>
+                <select class="form-select" id="partSelect" style="display: none;" onchange="onPartitionSelectChange(this.value)">
                   <option value="boot">boot (Kernel / Root)</option>
                   <option value="init_boot">init_boot (Android 13+ Root)</option>
+                  <option value="vendor_boot">vendor_boot (GKI / Recovery Ramdisk)</option>
+                  <option value="vendor_kernel_boot">vendor_kernel_boot (GKI Kernel)</option>
                   <option value="recovery">recovery (TWRP / OrangeFox)</option>
+                  <option value="vbmeta_empty">vbmeta_empty (Built-in Empty AVB — No File)</option>
                   <option value="vbmeta">vbmeta (Disable AVB)</option>
-                  <option value="vendor_boot">vendor_boot</option>
-                  <option value="dtbo">dtbo</option>
-                  <option value="system">system</option>
-                  <option value="vendor">vendor</option>
-                  <option value="super">super (Dynamic Partition)</option>
+                  <option value="vbmeta_system">vbmeta_system</option>
+                  <option value="vbmeta_vendor">vbmeta_vendor</option>
+                  <option value="vbmeta_odm">vbmeta_odm</option>
+                  <option value="dtbo">dtbo (Device Tree Overlay)</option>
+                  <option value="dtb">dtb (Device Tree Blob)</option>
+                  <option value="pvmfw">pvmfw (Protected VM)</option>
+                  <option value="super">super (Dynamic Container)</option>
+                  <option value="system">system (fastbootd)</option>
+                  <option value="system_ext">system_ext (fastbootd)</option>
+                  <option value="vendor">vendor (fastbootd)</option>
+                  <option value="product">product (fastbootd)</option>
+                  <option value="odm">odm (fastbootd)</option>
+                  <option value="system_dlkm">system_dlkm (fastbootd)</option>
+                  <option value="vendor_dlkm">vendor_dlkm (fastbootd)</option>
+                  <option value="odm_dlkm">odm_dlkm (fastbootd)</option>
+                  <option value="my_product">my_product (OnePlus/Oppo/Realme)</option>
+                  <option value="my_stock">my_stock (OnePlus/Oppo/Realme)</option>
+                  <option value="my_region">my_region (OnePlus/Oppo/Realme)</option>
+                  <option value="my_bigball">my_bigball (OnePlus/Oppo/Realme)</option>
+                  <option value="my_heytap">my_heytap (OnePlus/Oppo/Realme)</option>
+                  <option value="modem">modem / NON-HLOS (Baseband)</option>
+                  <option value="dsp">dsp (Qualcomm DSP)</option>
+                  <option value="abl">abl (Qualcomm Bootloader)</option>
+                  <option value="xbl">xbl (Qualcomm XBL)</option>
+                  <option value="xbl_config">xbl_config</option>
+                  <option value="tz">tz (TrustZone)</option>
+                  <option value="hyp">hyp (Hypervisor)</option>
+                  <option value="aop">aop (Always-On Processor)</option>
+                  <option value="bluetooth">bluetooth (BT Firmware)</option>
+                  <option value="featenabler">featenabler</option>
+                  <option value="imagefv">imagefv</option>
+                  <option value="keymaster">keymaster</option>
+                  <option value="qupfw">qupfw</option>
+                  <option value="shrm">shrm</option>
+                  <option value="uefisecapp">uefisecapp</option>
+                  <option value="devcfg">devcfg</option>
+                  <option value="preloader">preloader (MediaTek)</option>
+                  <option value="lk">lk (MediaTek Little Kernel)</option>
+                  <option value="scp">scp (MediaTek SCP)</option>
+                  <option value="sspm">sspm (MediaTek SSPM)</option>
+                  <option value="tee">tee (MediaTek TEE)</option>
+                  <option value="spmfw">spmfw (MediaTek SPMFW)</option>
+                  <option value="mcf_ota">mcf_ota (MediaTek Modem)</option>
+                  <option value="audio_dsp">audio_dsp (MediaTek Audio)</option>
+                  <option value="logo">logo (Boot Logo)</option>
+                  <option value="splash">splash (Boot Splash)</option>
+                  <option value="persist">persist</option>
+                  <option value="misc">misc</option>
+                  <option value="metadata">metadata</option>
+                  <option value="userdata">userdata</option>
+                  <option value="frp">frp</option>
+                  <option value="custom">✏️ Custom Partition (Type Name)...</option>
                 </select>
 
                 <!-- 🍎 APPLE LIQUID GLASS DROPDOWN COMPONENT -->
-                <div class="apple-glass-select" id="applePartSelect">
+                <div class="apple-glass-select" id="applePartSelect" data-native-id="partSelect">
                   <div class="apple-select-trigger" onclick="toggleAppleSelect('applePartSelect')">
                     <span class="apple-select-text" id="applePartSelectText">boot (Kernel / Root)</span>
                     <span class="apple-select-chevron">▾</span>
                   </div>
                   <div class="apple-select-dropdown" id="applePartSelectDropdown">
-                    <div class="apple-select-option selected" data-value="boot" onclick="selectAppleOption('applePartSelect', 'boot', 'boot (Kernel / Root)')">
-                      <span>boot (Kernel / Root)</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="init_boot" onclick="selectAppleOption('applePartSelect', 'init_boot', 'init_boot (Android 13+ Root)')">
-                      <span>init_boot (Android 13+ Root)</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="recovery" onclick="selectAppleOption('applePartSelect', 'recovery', 'recovery (TWRP / OrangeFox)')">
-                      <span>recovery (TWRP / OrangeFox)</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="vbmeta" onclick="selectAppleOption('applePartSelect', 'vbmeta', 'vbmeta (Disable AVB)')">
-                      <span>vbmeta (Disable AVB)</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="vendor_boot" onclick="selectAppleOption('applePartSelect', 'vendor_boot', 'vendor_boot')">
-                      <span>vendor_boot</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="dtbo" onclick="selectAppleOption('applePartSelect', 'dtbo', 'dtbo')">
-                      <span>dtbo</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="system" onclick="selectAppleOption('applePartSelect', 'system', 'system')">
-                      <span>system</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="vendor" onclick="selectAppleOption('applePartSelect', 'vendor', 'vendor')">
-                      <span>vendor</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
-                    <div class="apple-select-option" data-value="super" onclick="selectAppleOption('applePartSelect', 'super', 'super (Dynamic Partition)')">
-                      <span>super (Dynamic Partition)</span>
-                      <span class="apple-opt-check">✓</span>
-                    </div>
+                    <div class="apple-select-option selected" data-value="boot" onclick="selectAppleOption('applePartSelect', 'boot', 'boot (Kernel / Root)')"><span>boot (Kernel / Root)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="init_boot" onclick="selectAppleOption('applePartSelect', 'init_boot', 'init_boot (Android 13+ Root)')"><span>init_boot (Android 13+ Root)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vendor_boot" onclick="selectAppleOption('applePartSelect', 'vendor_boot', 'vendor_boot (GKI / Ramdisk)')"><span>vendor_boot (GKI / Ramdisk)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vendor_kernel_boot" onclick="selectAppleOption('applePartSelect', 'vendor_kernel_boot', 'vendor_kernel_boot (GKI)')"><span>vendor_kernel_boot (GKI)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="recovery" onclick="selectAppleOption('applePartSelect', 'recovery', 'recovery (TWRP / OrangeFox)')"><span>recovery (TWRP / OrangeFox)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vbmeta_empty" onclick="selectAppleOption('applePartSelect', 'vbmeta_empty', '🛡️ vbmeta_empty (Built-in — No File)')"><span>🛡️ vbmeta_empty (Built-in — No File)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vbmeta" onclick="selectAppleOption('applePartSelect', 'vbmeta', 'vbmeta (Disable AVB)')"><span>vbmeta (Disable AVB)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vbmeta_system" onclick="selectAppleOption('applePartSelect', 'vbmeta_system', 'vbmeta_system')"><span>vbmeta_system</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vbmeta_vendor" onclick="selectAppleOption('applePartSelect', 'vbmeta_vendor', 'vbmeta_vendor')"><span>vbmeta_vendor</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vbmeta_odm" onclick="selectAppleOption('applePartSelect', 'vbmeta_odm', 'vbmeta_odm')"><span>vbmeta_odm</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="dtbo" onclick="selectAppleOption('applePartSelect', 'dtbo', 'dtbo (Device Tree Overlay)')"><span>dtbo (Device Tree Overlay)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="dtb" onclick="selectAppleOption('applePartSelect', 'dtb', 'dtb (Device Tree Blob)')"><span>dtb (Device Tree Blob)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="pvmfw" onclick="selectAppleOption('applePartSelect', 'pvmfw', 'pvmfw (Protected VM)')"><span>pvmfw (Protected VM)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="super" onclick="selectAppleOption('applePartSelect', 'super', 'super (Dynamic Container)')"><span>super (Dynamic Container)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="system" onclick="selectAppleOption('applePartSelect', 'system', 'system (fastbootd)')"><span>system (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="system_ext" onclick="selectAppleOption('applePartSelect', 'system_ext', 'system_ext (fastbootd)')"><span>system_ext (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vendor" onclick="selectAppleOption('applePartSelect', 'vendor', 'vendor (fastbootd)')"><span>vendor (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="product" onclick="selectAppleOption('applePartSelect', 'product', 'product (fastbootd)')"><span>product (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="odm" onclick="selectAppleOption('applePartSelect', 'odm', 'odm (fastbootd)')"><span>odm (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="system_dlkm" onclick="selectAppleOption('applePartSelect', 'system_dlkm', 'system_dlkm (fastbootd)')"><span>system_dlkm (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="vendor_dlkm" onclick="selectAppleOption('applePartSelect', 'vendor_dlkm', 'vendor_dlkm (fastbootd)')"><span>vendor_dlkm (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="odm_dlkm" onclick="selectAppleOption('applePartSelect', 'odm_dlkm', 'odm_dlkm (fastbootd)')"><span>odm_dlkm (fastbootd)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="my_product" onclick="selectAppleOption('applePartSelect', 'my_product', 'my_product (OnePlus/Oppo/Realme)')"><span>my_product (OnePlus/Oppo/Realme)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="my_stock" onclick="selectAppleOption('applePartSelect', 'my_stock', 'my_stock (OnePlus/Oppo/Realme)')"><span>my_stock (OnePlus/Oppo/Realme)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="my_region" onclick="selectAppleOption('applePartSelect', 'my_region', 'my_region (OnePlus/Oppo/Realme)')"><span>my_region (OnePlus/Oppo/Realme)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="my_bigball" onclick="selectAppleOption('applePartSelect', 'my_bigball', 'my_bigball (OnePlus/Oppo/Realme)')"><span>my_bigball (OnePlus/Oppo/Realme)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="my_heytap" onclick="selectAppleOption('applePartSelect', 'my_heytap', 'my_heytap (OnePlus/Oppo/Realme)')"><span>my_heytap (OnePlus/Oppo/Realme)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="modem" onclick="selectAppleOption('applePartSelect', 'modem', 'modem / Baseband')"><span>modem / Baseband</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="dsp" onclick="selectAppleOption('applePartSelect', 'dsp', 'dsp (Qualcomm DSP)')"><span>dsp (Qualcomm DSP)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="abl" onclick="selectAppleOption('applePartSelect', 'abl', 'abl (Qualcomm Bootloader)')"><span>abl (Qualcomm Bootloader)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="xbl" onclick="selectAppleOption('applePartSelect', 'xbl', 'xbl (Qualcomm XBL)')"><span>xbl (Qualcomm XBL)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="xbl_config" onclick="selectAppleOption('applePartSelect', 'xbl_config', 'xbl_config')"><span>xbl_config</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="tz" onclick="selectAppleOption('applePartSelect', 'tz', 'tz (TrustZone)')"><span>tz (TrustZone)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="hyp" onclick="selectAppleOption('applePartSelect', 'hyp', 'hyp (Hypervisor)')"><span>hyp (Hypervisor)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="aop" onclick="selectAppleOption('applePartSelect', 'aop', 'aop (Always-On Processor)')"><span>aop (Always-On Processor)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="bluetooth" onclick="selectAppleOption('applePartSelect', 'bluetooth', 'bluetooth (BT Firmware)')"><span>bluetooth (BT Firmware)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="featenabler" onclick="selectAppleOption('applePartSelect', 'featenabler', 'featenabler')"><span>featenabler</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="imagefv" onclick="selectAppleOption('applePartSelect', 'imagefv', 'imagefv')"><span>imagefv</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="keymaster" onclick="selectAppleOption('applePartSelect', 'keymaster', 'keymaster')"><span>keymaster</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="qupfw" onclick="selectAppleOption('applePartSelect', 'qupfw', 'qupfw')"><span>qupfw</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="shrm" onclick="selectAppleOption('applePartSelect', 'shrm', 'shrm')"><span>shrm</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="uefisecapp" onclick="selectAppleOption('applePartSelect', 'uefisecapp', 'uefisecapp')"><span>uefisecapp</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="devcfg" onclick="selectAppleOption('applePartSelect', 'devcfg', 'devcfg')"><span>devcfg</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="preloader" onclick="selectAppleOption('applePartSelect', 'preloader', 'preloader (MediaTek)')"><span>preloader (MediaTek)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="lk" onclick="selectAppleOption('applePartSelect', 'lk', 'lk (MediaTek Little Kernel)')"><span>lk (MediaTek Little Kernel)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="scp" onclick="selectAppleOption('applePartSelect', 'scp', 'scp (MediaTek SCP)')"><span>scp (MediaTek SCP)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="sspm" onclick="selectAppleOption('applePartSelect', 'sspm', 'sspm (MediaTek SSPM)')"><span>sspm (MediaTek SSPM)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="tee" onclick="selectAppleOption('applePartSelect', 'tee', 'tee (MediaTek TEE)')"><span>tee (MediaTek TEE)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="spmfw" onclick="selectAppleOption('applePartSelect', 'spmfw', 'spmfw (MediaTek SPMFW)')"><span>spmfw (MediaTek SPMFW)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="mcf_ota" onclick="selectAppleOption('applePartSelect', 'mcf_ota', 'mcf_ota (MediaTek Modem)')"><span>mcf_ota (MediaTek Modem)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="audio_dsp" onclick="selectAppleOption('applePartSelect', 'audio_dsp', 'audio_dsp (MediaTek Audio)')"><span>audio_dsp (MediaTek Audio)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="logo" onclick="selectAppleOption('applePartSelect', 'logo', 'logo (Boot Logo)')"><span>logo (Boot Logo)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="splash" onclick="selectAppleOption('applePartSelect', 'splash', 'splash (Boot Splash)')"><span>splash (Boot Splash)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="persist" onclick="selectAppleOption('applePartSelect', 'persist', 'persist')"><span>persist</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="misc" onclick="selectAppleOption('applePartSelect', 'misc', 'misc')"><span>misc</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="metadata" onclick="selectAppleOption('applePartSelect', 'metadata', 'metadata')"><span>metadata</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="userdata" onclick="selectAppleOption('applePartSelect', 'userdata', 'userdata')"><span>userdata</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="frp" onclick="selectAppleOption('applePartSelect', 'frp', 'frp')"><span>frp</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="custom" onclick="selectAppleOption('applePartSelect', 'custom', '✏️ Custom Partition...')"><span>✏️ Custom Partition (Type Name)...</span><span class="apple-opt-check">✓</span></div>
                   </div>
                 </div>
               </div>
 
-              <div class="form-group" style="flex: 1;">
+              <div class="form-group" id="customPartWrap" style="display: none; min-width: 170px; max-width: 210px;">
+                <span class="form-label">Custom Partition Name</span>
+                <input type="text" class="form-input" id="customPartInput" placeholder="e.g. cust, dtbo_a, ocdt" style="height: 42px;">
+              </div>
+
+              <div class="form-group" style="min-width: 175px; max-width: 210px; position: relative;">
+                <span class="form-label">Target Slot</span>
+                <select class="form-select" id="partSlotSelect" style="display: none;">
+                  <option value="auto">Auto (Active Slot)</option>
+                  <option value="both">Both Slots (_a + _b)</option>
+                  <option value="a">Slot A (_a)</option>
+                  <option value="b">Slot B (_b)</option>
+                </select>
+                <div class="apple-glass-select" id="appleSlotSelect" data-native-id="partSlotSelect">
+                  <div class="apple-select-trigger" onclick="toggleAppleSelect('appleSlotSelect')">
+                    <span class="apple-select-text" id="appleSlotSelectText">Auto (Active Slot)</span>
+                    <span class="apple-select-chevron">▾</span>
+                  </div>
+                  <div class="apple-select-dropdown" id="appleSlotSelectDropdown" style="min-width: 220px;">
+                    <div class="apple-select-option selected" data-value="auto" onclick="selectAppleOption('appleSlotSelect', 'auto', 'Auto (Active Slot)')"><span>Auto (Active Slot)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="both" onclick="selectAppleOption('appleSlotSelect', 'both', 'Both Slots (_a + _b)')"><span>Both Slots (_a + _b)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="a" onclick="selectAppleOption('appleSlotSelect', 'a', 'Slot A (_a)')"><span>Slot A (_a)</span><span class="apple-opt-check">✓</span></div>
+                    <div class="apple-select-option" data-value="b" onclick="selectAppleOption('appleSlotSelect', 'b', 'Slot B (_b)')"><span>Slot B (_b)</span><span class="apple-opt-check">✓</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group" style="flex: 1; min-width: 220px;">
                 <span class="form-label">Image File (.img / .bin)</span>
                 <div class="file-input-box" style="height: 42px; align-items: center;">
                   <input type="text" class="form-input" id="partImgPath" placeholder="Choose image file..." readonly style="height: 40px;">
-                  <button class="glass-pill-btn" style="height: 36px;" onclick="browsePartImg()">📂 Browse</button>
+                  <button class="glass-pill-btn" id="btnBrowsePartImg" style="height: 36px;" onclick="browsePartImg()">📂 Browse</button>
                 </div>
               </div>
               <div style="display: flex; gap: 8px; align-self: flex-end;">
@@ -4198,6 +4411,22 @@
                 <input type="checkbox" id="chkDisableAvb" checked>
                 <span>Disable AVB / DM-Verity verification when flashing vbmeta</span>
               </label>
+            </div>
+
+            <!-- Embedded Live Flashing Console (Partition Flasher) -->
+            <div class="inline-flash-console" id="partFlashInlineConsole">
+              <div class="inline-console-header">
+                <div class="inline-console-title-wrap">
+                  <span class="inline-console-dot" id="partFlashInlineConsoleDot"></span>
+                  <span>LIVE PARTITION FLASHER CONSOLE</span>
+                  <span id="partFlashInlineConsoleBadge" class="opt-status-tag">Ready</span>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 10.5px;" onclick="clearInlineConsole('partFlashInlineConsole')">Clear</button>
+                  <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 10.5px;" onclick="closeInlineFlashConsole('partFlashInlineConsole')">Hide</button>
+                </div>
+              </div>
+              <div class="inline-console-body" id="partFlashInlineConsoleOutput"></div>
             </div>
           </div>
 
@@ -4223,6 +4452,27 @@
               <button class="glass-pill-btn cyan" style="height: 42px; min-width: 155px;" onclick="doSideload()">
                 <span>📥 Start Sideload</span>
               </button>
+            </div>
+
+            <!-- Embedded Live Flashing Console (ADB Sideload) -->
+            <div class="inline-flash-console" id="sideloadInlineConsole">
+              <div class="inline-console-header">
+                <div class="inline-console-title-wrap">
+                  <span class="inline-console-dot" id="sideloadInlineConsoleDot"></span>
+                  <span>LIVE ADB SIDELOAD CONSOLE</span>
+                  <span id="sideloadInlineConsoleBadge" class="opt-status-tag">Ready</span>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 10.5px;" onclick="clearInlineConsole('sideloadInlineConsole')">Clear</button>
+                  <button class="glass-pill-btn" style="height: 24px; padding: 0 10px; font-size: 10.5px;" onclick="closeInlineFlashConsole('sideloadInlineConsole')">Hide</button>
+                </div>
+              </div>
+              <div style="padding: 8px 14px 0 14px;">
+                <div style="height: 5px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden;">
+                  <div id="sideloadInlineBar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #0ea5e9, #34d399); transition: width 0.25s ease;"></div>
+                </div>
+              </div>
+              <div class="inline-console-body" id="sideloadInlineConsoleOutput"></div>
             </div>
           </div>
         </div>
@@ -5432,7 +5682,8 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
                 <p style="color: #94a3b8; font-size: 12px; margin-bottom: 14px;">Records lossless MP4 video directly on device and automatically downloads to Desktop storage.</p>
                 <div style="display: flex; gap: 8px; margin-bottom: 14px;">
                   <select id="recordDuration" style="display: none;">
-                    <option value="15">15 Seconds Video</option>
+                    <option value="0">Unlimited (Until Stopped)</option>
+                    <option value="15" selected>15 Seconds Video</option>
                     <option value="30">30 Seconds Video</option>
                     <option value="60">60 Seconds Video</option>
                   </select>
@@ -5442,6 +5693,9 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
                       <span class="apple-select-chevron">▾</span>
                     </div>
                     <div class="apple-select-dropdown" id="appleRecordDurationDropdown">
+                      <div class="apple-select-option" data-value="0" onclick="selectAppleOption('appleRecordDuration', '0', 'Unlimited (Until Stopped)')">
+                        <span>Unlimited (Until Stopped)</span><span class="apple-opt-check">✓</span>
+                      </div>
                       <div class="apple-select-option selected" data-value="15" onclick="selectAppleOption('appleRecordDuration', '15', '15 Seconds Video')">
                         <span>15 Seconds Video</span><span class="apple-opt-check">✓</span>
                       </div>
@@ -5454,9 +5708,14 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
                     </div>
                   </div>
                 </div>
-                <button class="glass-pill-btn danger" id="btnRecordScreen" onclick="doRecordScreen()" style="width: 100%; height: 40px;">
-                  <span>⏺️ Start Screen Recording</span>
-                </button>
+                <div style="display: flex; gap: 8px;">
+                  <button class="glass-pill-btn danger" id="btnRecordScreen" onclick="doRecordScreen()" style="flex: 1; height: 40px;">
+                    <span>⏺️ Start Recording</span>
+                  </button>
+                  <button class="glass-pill-btn" id="btnStopRecord" onclick="doStopRecordScreen()" style="height: 40px;" disabled>
+                    <span>⏹ Stop</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -5676,7 +5935,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
           <span class="update-title-icon">🚀</span>
           <span id="modalUpdateTitleText">SOFTWARE VERSION &amp; UPDATES</span>
         </div>
-        <div class="update-modal-badge" id="modalUpdateBadge">v2.6.0</div>
+        <div class="update-modal-badge" id="modalUpdateBadge">v2.7.0</div>
       </div>
 
       <!-- Modal Body -->
@@ -5685,7 +5944,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
         <div class="update-version-card">
           <div class="ver-col">
             <span class="ver-label">CURRENT INSTALLED</span>
-            <span class="ver-badge current" id="modalCurrentVer">v2.6.0 (Current)</span>
+            <span class="ver-badge current" id="modalCurrentVer">v2.7.0 (Current)</span>
           </div>
           <div class="ver-arrow">➜</div>
           <div class="ver-col">
@@ -6366,22 +6625,47 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
 
     // Logging helper
     let isLogScrollPending = false;
-    function log(msg, type = 'info') {
+    function _appendSingleLogLine(text, type, timeStr) {
       const line = document.createElement('div');
       line.className = 'log-line';
 
-      const time = new Date().toLocaleTimeString('en-US', { hour12: false });
       const timeSpan = document.createElement('span');
       timeSpan.className = 'log-time';
-      timeSpan.textContent = `[${time}]`;
+      timeSpan.textContent = `[${timeStr}]`;
 
       const msgSpan = document.createElement('span');
       msgSpan.className = `log-msg-${type}`;
-      msgSpan.textContent = msg;
+      msgSpan.textContent = text;
 
       line.appendChild(timeSpan);
       line.appendChild(msgSpan);
       termOutput.appendChild(line);
+
+      if (window.activeInlineConsoleId) {
+        const inlineOut = document.getElementById(window.activeInlineConsoleId + 'Output');
+        if (inlineOut) {
+          inlineOut.appendChild(line.cloneNode(true));
+          while (inlineOut.children.length > 350) {
+            inlineOut.removeChild(inlineOut.firstChild);
+          }
+          requestAnimationFrame(() => {
+            inlineOut.scrollTop = inlineOut.scrollHeight;
+          });
+        }
+      }
+    }
+
+    function log(msg, type = 'info') {
+      const time = new Date().toLocaleTimeString('en-US', { hour12: false });
+      const rawText = String(msg ?? '');
+      // Split multiline outputs & inline fastboot phases (Sending / Writing / Erasing / Finished) onto clean separate lines
+      const expanded = rawText.replace(/\s+(?=(?:Sending\s+(?:sparse\s+)?'|Writing\s+'|Erasing\s+'|Formatting\s+'|Finished\.\s+Total\s+time:))/g, '\n');
+      const parts = expanded.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (parts.length === 0) return;
+
+      for (const part of parts) {
+        _appendSingleLogLine(part, type, time);
+      }
 
       // Prevent DOM bloat & jitter: cap at 500 lines
       while (termOutput.children.length > 500) {
@@ -6431,6 +6715,43 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       if (promptBar) promptBar.style.display = 'none';
       const cmdInput = document.getElementById('customCmdInput');
       if (cmdInput) cmdInput.placeholder = 'Type command or press Enter...';
+    }
+
+    function openInlineFlashConsole(consoleId, badgeText = 'Running...') {
+      window.activeInlineConsoleId = consoleId;
+      const el = document.getElementById(consoleId);
+      if (el) el.classList.add('open');
+      setInlineConsoleStatus(consoleId, 'running', badgeText);
+    }
+
+    function setInlineConsoleStatus(consoleId, state, badgeText) {
+      const dot = document.getElementById(consoleId + 'Dot');
+      const badge = document.getElementById(consoleId + 'Badge');
+      if (dot) {
+        dot.classList.remove('done', 'error');
+        if (state === 'done') dot.classList.add('done');
+        else if (state === 'error') dot.classList.add('error');
+      }
+      if (badge) {
+        badge.textContent = badgeText || (state === 'done' ? 'Done' : state === 'error' ? 'Failed' : 'Running');
+        badge.classList.toggle('live', state === 'done');
+      }
+      if (state !== 'running' && window.activeInlineConsoleId === consoleId) {
+        window.activeInlineConsoleId = null;
+      }
+    }
+
+    function closeInlineFlashConsole(consoleId) {
+      const el = document.getElementById(consoleId);
+      if (el) el.classList.remove('open');
+      if (window.activeInlineConsoleId === consoleId) {
+        window.activeInlineConsoleId = null;
+      }
+    }
+
+    function clearInlineConsole(consoleId) {
+      const out = document.getElementById(consoleId + 'Output');
+      if (out) out.innerHTML = '';
     }
 
     // Auto Device Detection Loop (Continuous every 1.5s)
@@ -6713,7 +7034,9 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       document.querySelectorAll('[onclick="doFlashPartition()"], [onclick="doBootImg()"], [onclick="doSideload()"]')
         .forEach((b) => { b.disabled = !enabled; });
       const stopMirror = document.getElementById('btnStopMirror');
-      if (stopMirror) stopMirror.disabled = extendedDeviceOpActive.mirror !== true;
+      if (stopMirror) stopMirror.disabled = !(extendedDeviceOpActive.mirror === true || window.mirrorStreamRunning === true);
+      const stopRecord = document.getElementById('btnStopRecord');
+      if (stopRecord) stopRecord.disabled = extendedDeviceOpActive.record !== true;
       if (typeof setAppManagerControlsEnabled === 'function') setAppManagerControlsEnabled(enabled);
       document.querySelectorAll('#tab-optimizer button').forEach((b) => { b.disabled = !enabled; });
     }
@@ -7723,7 +8046,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       window.autoFlashLastPct = 0;
       setAutoFlashControlsEnabled(false);
 
-      openTerminalModal();
+      openInlineFlashConsole('autoFlashInlineConsole', 'Scanning...');
       log(`Analyzing ROM package: ${romPath}...`, 'info');
       showToast('Preparing & Scanning ROM...', '🔍');
       updateProgressBar(10, 'Analyzing ROM package & scanning OEM scripts...');
@@ -7998,7 +8321,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       window.autoFlashLastPct = 0;
       activeAutoFlashRunId = runId;
       setAutoFlashControlsEnabled(false);
-      openTerminalModal();
+      openInlineFlashConsole('autoFlashInlineConsole', 'Flashing...');
       log(`Starting 1-Click Auto Flasher on ${romPath} (Script: ${scriptName || 'AOSP Auto'})...`, 'info');
       showToast('Starting 1-Click Auto Flash...', '⚡');
 
@@ -8006,8 +8329,10 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       updateProgressBar(5, 'Initializing 1-Click Auto Flasher (ARB Bypass Active)...');
 
       const promptBar = document.getElementById('terminalPromptBar');
+      const inlinePromptBar = document.getElementById('autoFlashInlinePromptBar');
       const cmdInput = document.getElementById('customCmdInput');
       if (promptBar) promptBar.style.display = 'none';
+      if (inlinePromptBar) inlinePromptBar.style.display = 'none';
       if (cmdInput) cmdInput.placeholder = "Flash script active... (Do NOT disconnect USB cable)";
 
       try {
@@ -8058,17 +8383,21 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
         window.autoFlashProgressCap = null;
         window.autoFlashLastPct = 0;
         if (res.success === true) {
-          updateProgressBar(100, '🎉 1-Click Flash Completed Successfully!');
-          log('🎉 1-Click Auto Flasher finished with SUCCESS!', 'success');
-          showToast('Auto Flash Completed Successfully!', '🎉');
+          updateProgressBar(100, '🎉 Congratulations! Your ROM has been flashed successfully!');
+          log('🎉 Congratulations! Your ROM has been flashed successfully!', 'success');
+          setInlineConsoleStatus('autoFlashInlineConsole', 'done', 'Flashed Successfully');
+          showToast('🎉 Congratulations! ROM Flashed Successfully!', '🎉');
         } else {
           const errorText = res.error || res.output || 'Unknown flash error';
           updateProgressBar(0, 'Flash failed');
           const statusText = document.getElementById('autoFlashStatusText');
           if (statusText) statusText.textContent = errorText;
           log(errorText, 'error');
+          setInlineConsoleStatus('autoFlashInlineConsole', 'error', 'Failed');
           showToast(errorText, '❌');
         }
+        const inlinePromptBar = document.getElementById('autoFlashInlinePromptBar');
+        if (inlinePromptBar) inlinePromptBar.style.display = 'none';
       } finally {
         // Always release the UI, even if rendering the result threw.
         resetAutoFlashUi(false);
@@ -8094,8 +8423,10 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
 
       if (msg && msg.includes('Interactive Prompt')) {
         const promptBar = document.getElementById('terminalPromptBar');
+        const inlinePromptBar = document.getElementById('autoFlashInlinePromptBar');
         const cmdInput = document.getElementById('customCmdInput');
         if (promptBar) promptBar.style.display = 'flex';
+        if (inlinePromptBar) inlinePromptBar.style.display = 'flex';
         if (cmdInput) cmdInput.placeholder = "Script waiting for choice... (Type y/n/1/2/3/4 or click buttons above)";
         const hint = document.getElementById('promptHintText');
         if (hint) {
@@ -9626,13 +9957,42 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       }
     }
 
+    const BUILTIN_EMPTY_VBMETA_LABEL = 'Built-in Empty AVB2 vbmeta.img (No file needed)';
+
+    function onPartitionSelectChange(val) {
+      const customWrap = document.getElementById('customPartWrap');
+      const imgInput = document.getElementById('partImgPath');
+      const browseBtn = document.getElementById('btnBrowsePartImg');
+      const chkAvb = document.getElementById('chkDisableAvb');
+      if (customWrap) customWrap.style.display = (val === 'custom') ? '' : 'none';
+      if (val === 'vbmeta_empty') {
+        if (imgInput) imgInput.value = BUILTIN_EMPTY_VBMETA_LABEL;
+        if (browseBtn) browseBtn.disabled = true;
+        if (chkAvb) chkAvb.checked = true;
+      } else {
+        if (imgInput && imgInput.value === BUILTIN_EMPTY_VBMETA_LABEL) imgInput.value = '';
+        if (browseBtn) browseBtn.disabled = false;
+      }
+    }
+
     // Partition Flashing & Bootloader Tools with Apple Modals
     async function doFlashPartition() {
-      const part = document.getElementById('partSelect').value;
-      const file = document.getElementById('partImgPath').value.trim();
-      const disableAvb = document.getElementById('chkDisableAvb').checked;
+      let part = document.getElementById('partSelect').value;
+      const customPart = (document.getElementById('customPartInput')?.value || '').trim();
+      if (part === 'custom') {
+        if (!customPart) {
+          showToast('Type a custom partition name first', '⚠️');
+          return;
+        }
+        part = customPart;
+      }
+      const slotMode = (document.getElementById('partSlotSelect')?.value || 'auto').trim();
+      const rawFile = document.getElementById('partImgPath').value.trim();
+      const isBuiltInEmpty = (part === 'vbmeta_empty' || rawFile === BUILTIN_EMPTY_VBMETA_LABEL);
+      const file = isBuiltInEmpty ? '__EMPTY_VBMETA__' : rawFile;
+      const disableAvb = document.getElementById('chkDisableAvb').checked || isBuiltInEmpty;
 
-      if (!file) {
+      if (!isBuiltInEmpty && !file) {
         showToast('Select an image file to flash', '⚠️');
         return;
       }
@@ -9641,26 +10001,33 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
         return;
       }
       const serial = currentDevice.serial;
+      const slotLabel = slotMode === 'both' ? 'Both Slots (_a + _b)' : (slotMode === 'a' ? 'Slot A (_a)' : (slotMode === 'b' ? 'Slot B (_b)' : 'Auto (Active Slot)'));
+      const fileDisplay = isBuiltInEmpty ? BUILTIN_EMPTY_VBMETA_LABEL : file;
 
       showAppleModal({
         title: 'Flash Partition',
-        message: `⚠️ Flash <strong>${escapeHtml(part)}</strong> on device <strong>${escapeHtml(serial)}</strong> with:<br>${escapeHtml(file)}<br><br>Disable AVB: ${disableAvb ? 'Yes' : 'No'}. This can brick the device if the image is wrong.`,
+        message: `⚠️ Flash <strong>${escapeHtml(part)}</strong> (${escapeHtml(slotLabel)}) on device <strong>${escapeHtml(serial)}</strong> with:<br>${escapeHtml(fileDisplay)}<br><br>Disable AVB: ${disableAvb ? 'Yes' : 'No'}. This can brick the device if the image is wrong.`,
         icon: '⚡',
         isDanger: true,
         confirmText: 'Flash Partition',
         onConfirm: async () => {
           if (!requireTargetDevice(serial, 'Partition flash') || deviceMode(currentDevice) !== 'FASTBOOT') return;
           if (!claimPartitionOp('Partition flash')) return;
-          openTerminalModal();
-          log(`Flashing ${part} on ${serial} with: ${file} (Disable AVB: ${disableAvb})...`, 'info');
+          openInlineFlashConsole('partFlashInlineConsole', `Flashing ${part}...`);
+          log(`Flashing ${part} (${slotLabel}) on ${serial} with: ${fileDisplay} (Disable AVB: ${disableAvb})...`, 'info');
           showToast(`Flashing ${part}...`, '⚡');
           try {
-            const res = await window.pywebview.api.flash_partition(serial, part, file, disableAvb);
+            const res = await window.pywebview.api.flash_partition(serial, part, file, disableAvb, slotMode);
             const ok = !!(res && res.success === true);
             log(apiDetail(res, 'Unknown flashing error'), ok ? 'success' : 'error');
-            showToast(ok ? `${part} flashed successfully!` : apiDetail(res, 'Flashing failed'), ok ? '✅' : '❌');
+            if (ok) {
+              log(`🎉 Congratulations! Your ${part} image has been flashed successfully!`, 'success');
+            }
+            setInlineConsoleStatus('partFlashInlineConsole', ok ? 'done' : 'error', ok ? `${part} Flashed` : 'Failed');
+            showToast(ok ? `🎉 Congratulations! ${part} flashed successfully!` : apiDetail(res, 'Flashing failed'), ok ? '🎉' : '❌');
           } catch (e) {
             log(`Flashing error: ${e && e.message ? e.message : e}`, 'error');
+            setInlineConsoleStatus('partFlashInlineConsole', 'error', 'Failed');
             showToast(`Flashing failed: ${e && e.message ? e.message : e}`, '❌');
           } finally {
             releasePartitionOp();
@@ -9682,16 +10049,21 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       }
       if (!claimPartitionOp('Boot image')) return;
       const serial = currentDevice.serial;
-      openTerminalModal();
+      openInlineFlashConsole('partFlashInlineConsole', 'Booting Image...');
       log(`Booting temporary image on ${serial}: ${file}...`, 'info');
       showToast('Booting image...', '🧪');
       try {
         const res = await window.pywebview.api.boot_image(serial, file);
         const ok = !!(res && res.success === true);
         log(apiDetail(res, 'Unknown boot error'), ok ? 'success' : 'error');
-        showToast(ok ? 'Booted successfully' : apiDetail(res, 'Boot failed'), ok ? '✅' : '❌');
+        if (ok) {
+          log('🎉 Congratulations! Your image booted successfully!', 'success');
+        }
+        setInlineConsoleStatus('partFlashInlineConsole', ok ? 'done' : 'error', ok ? 'Booted OK' : 'Boot Failed');
+        showToast(ok ? '🎉 Congratulations! Image booted successfully!' : apiDetail(res, 'Boot failed'), ok ? '🎉' : '❌');
       } catch (e) {
         log(`Boot error: ${e && e.message ? e.message : e}`, 'error');
+        setInlineConsoleStatus('partFlashInlineConsole', 'error', 'Boot Failed');
         showToast(`Boot failed: ${e && e.message ? e.message : e}`, '❌');
       } finally {
         releasePartitionOp();
@@ -9717,7 +10089,9 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       const serial = currentDevice.serial;
       resetSharedProgressBar();
 
-      openTerminalModal(); // Auto-expand live console!
+      openInlineFlashConsole('sideloadInlineConsole', '0%');
+      const slBar = document.getElementById('sideloadInlineBar');
+      if (slBar) slBar.style.width = '0%';
       log(`Starting ADB Sideload on ${serial} for ${file}...`, 'info');
       showToast('Sideload in progress... (0%)', '📥');
       updateProgressBar(0, 'ADB Sideload starting...');
@@ -9743,6 +10117,10 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       const p = safeProgressPct(pct);
       if (p !== null) {
         updateProgressBar(p, `ADB Sideload ${p}%`);
+        const slBar = document.getElementById('sideloadInlineBar');
+        const slBadge = document.getElementById('sideloadInlineConsoleBadge');
+        if (slBar) slBar.style.width = `${p}%`;
+        if (slBadge) slBadge.textContent = `${p}%`;
         if (msg) log(`[Sideload ${p}%] ${msg}`, 'info');
         showToast(`Sideloading... ${p}%`, '📥');
       } else if (msg) {
@@ -9758,7 +10136,13 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       const ok = res.success === true;
       const detail = apiDetail(res, 'Unknown sideload error');
       log(detail, ok ? 'success' : 'error');
-      showToast(ok ? 'Sideload completed! (100%)' : detail, ok ? '✅' : '❌');
+      if (ok) {
+        log('🎉 Congratulations! Your ADB Sideload package has been installed successfully!', 'success');
+      }
+      const slBar = document.getElementById('sideloadInlineBar');
+      if (slBar) slBar.style.width = ok ? '100%' : '0%';
+      setInlineConsoleStatus('sideloadInlineConsole', ok ? 'done' : 'error', ok ? '100% Done' : 'Failed');
+      showToast(ok ? '🎉 Congratulations! Sideload completed!' : detail, ok ? '🎉' : '❌');
       resetSharedProgressBar();
       updateProgressBar(ok ? 100 : 0, ok ? 'Sideload completed' : 'Sideload failed');
       scanDevices();
@@ -10126,19 +10510,18 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
         : '';
 
       const html = `
-        <div style="text-align: left; margin-top: 8px;">
-          <div style="background: rgba(0,242,254,0.08); border: 1px solid rgba(0,242,254,0.25); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 12px; color: #cbd5e1;">
-            📱 Detected <b>${escapeHtml(brandInfo.brand)}</b> — <b>${escapeHtml(brandInfo.market_name)}</b> (<code>${escapeHtml(brandInfo.product || miUnlockTargetSerial || '')}</code>)<br>
-            🎯 Target serial: <code>${escapeHtml(miUnlockTargetSerial || '')}</code><br>
-            ⚠️ Mi Unlock WILL ERASE ALL DATA on this device and requires a Mi Account bound in <i>Developer Options → Mi Unlock Status</i>.
+        <div style="text-align: left; margin-top: 4px;">
+          <div style="background: rgba(0,242,254,0.08); border: 1px solid rgba(0,242,254,0.25); border-radius: 10px; padding: 7px 10px; margin-bottom: 8px; font-size: 11.5px; color: #cbd5e1; line-height: 1.4;">
+            📱 <b>${escapeHtml(brandInfo.brand)} ${escapeHtml(brandInfo.market_name)}</b> (<code>${escapeHtml(brandInfo.product || miUnlockTargetSerial || '')}</code>) • 🎯 <code>${escapeHtml(miUnlockTargetSerial || '')}</code><br>
+            ⚠️ Wipes all data. Account must be bound in <i>Developer Options → Mi Unlock Status</i>.
           </div>
           ${cachedBanner}
-          <div id="miCredsBox" style="display: ${hasCache ? 'none' : 'block'};">
-            <input type="text" id="miAccountUser" placeholder="Mi Account ID / Email / Phone (+91...)" style="width: 100%; margin-bottom: 8px; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; padding: 9px 12px; color: #fff; font-size: 12.5px;">
-            <input type="password" id="miAccountPass" placeholder="Mi Account Password" style="width: 100%; margin-bottom: 8px; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; padding: 9px 12px; color: #fff; font-size: 12.5px;">
+          <div id="miCredsBox" style="display: ${hasCache ? 'none' : 'grid'}; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+            <input type="text" id="miAccountUser" class="form-input" placeholder="Mi ID / Email / +91..." style="height: 36px; padding: 6px 10px; font-size: 12px;">
+            <input type="password" id="miAccountPass" class="form-input" placeholder="Mi Account Password" style="height: 36px; padding: 6px 10px; font-size: 12px;">
           </div>
           <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
-            <span style="font-size: 12px; color: #94a3b8;">Server Region:</span>
+            <span style="font-size: 11.5px; color: #94a3b8; white-space: nowrap;">Server Region:</span>
             <select id="miRegionSelect" style="display: none;">
               <option value="India" selected>India</option>
               <option value="Singapore">Global (Singapore)</option>
@@ -10161,8 +10544,8 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
             </div>
           </div>
           <div style="display: flex; gap: 8px;">
-            <button class="glass-pill-btn cyan" onclick="startMiUnlock('browser_qr', false)" style="flex: 1; font-size: 11.5px;">🌐 Browser / QR Login</button>
-            <button class="glass-pill-btn danger" onclick="startMiUnlock('password', ${hasCache})" style="flex: 1; font-size: 12px;">🔓 ${hasCache ? 'Unlock Now (Cached)' : 'Login & Unlock'}</button>
+            <button class="glass-pill-btn cyan" onclick="startMiUnlock('browser_qr', false)" style="flex: 1; height: 38px; font-size: 12px;">🌐 Browser / QR Login</button>
+            <button class="glass-pill-btn danger" onclick="startMiUnlock('password', ${hasCache})" style="flex: 1; height: 38px; font-size: 12px;">🔓 ${hasCache ? 'Unlock Now (Cached)' : 'Login & Unlock'}</button>
           </div>
         </div>
       `;
@@ -10183,7 +10566,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       const box = document.getElementById('miCachedSessionBox');
       const creds = document.getElementById('miCredsBox');
       if (box) box.style.display = 'none';
-      if (creds) creds.style.display = 'block';
+      if (creds) creds.style.display = 'grid';
       showToast('Mi Account logged out', 'ℹ️');
     }
 
@@ -10523,34 +10906,40 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
     }
 
     async function doInstallDrivers() {
-      log('Opening the official manual driver guide...', 'info');
+      log('Launching Driver Installer in Admin PowerShell...', 'info');
+      showToast('Approve UAC prompt to run Driver Installer...', '🔌');
       try {
         const res = await window.pywebview.api.install_drivers();
-        log(apiDetail(res, 'No driver response'), 'info');
-        if (res && res.url) {
-          const opened = await window.pywebview.api.open_external_url(res.url);
-          showToast(opened && opened.success === false ? 'Could not open the driver guide' : 'Manual driver guide opened', opened && opened.success === false ? '❌' : '🔗');
+        if (res && res.success) {
+          log(`✅ ${res.message || 'Driver Installer launched in Admin PowerShell!'}`, 'success');
+          showToast(res.message || 'Driver Installer launched!', '🔌');
         } else {
-          showToast('Manual driver guide unavailable', '❌');
+          const detail = apiDetail(res, 'Could not launch Driver Installer');
+          log(`❌ ${detail}`, 'error');
+          showToast(detail, '❌');
         }
       } catch (e) {
-        log(`Driver guide error: ${apiDetail(e, e.message || e)}`, 'error');
+        log(`Driver install error: ${apiDetail(e, e.message || e)}`, 'error');
+        showToast('Failed to launch Driver Installer', '❌');
       }
     }
 
     async function doUninstallDrivers() {
-      log('Opening the official manual driver removal guide...', 'info');
+      log('Launching Driver Uninstaller in Admin PowerShell...', 'info');
+      showToast('Approve UAC prompt to run Driver Uninstaller...', '🗑️');
       try {
         const res = await window.pywebview.api.uninstall_drivers();
-        log(apiDetail(res, 'No driver response'), 'info');
-        if (res && res.url) {
-          const opened = await window.pywebview.api.open_external_url(res.url);
-          showToast(opened && opened.success === false ? 'Could not open the driver guide' : 'Manual driver removal guide opened', opened && opened.success === false ? '❌' : '🔗');
+        if (res && res.success) {
+          log(`✅ ${res.message || 'Driver Uninstaller launched in Admin PowerShell!'}`, 'success');
+          showToast(res.message || 'Driver Uninstaller launched!', '🗑️');
         } else {
-          showToast('Manual driver guide unavailable', '❌');
+          const detail = apiDetail(res, 'Could not launch Driver Uninstaller');
+          log(`❌ ${detail}`, 'error');
+          showToast(detail, '❌');
         }
       } catch (e) {
-        log(`Driver guide error: ${apiDetail(e, e.message || e)}`, 'error');
+        log(`Driver uninstall error: ${apiDetail(e, e.message || e)}`, 'error');
+        showToast('Failed to launch Driver Uninstaller', '❌');
       }
     }
 
@@ -10628,7 +11017,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       return false;
     }
 
-    async function checkForUpdates() {
+    async function checkForUpdates(autoPopup = false) {
       if (updateActionBlocked()) return;
       if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.check_for_updates) return;
       try {
@@ -10648,6 +11037,14 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
             pill.style.display = 'inline-flex';
           }
           log(`✨ Software Update Available: ${res.latest_version} (Current: ${res.current_version})`, 'info');
+          if (autoPopup && !window._startupUpdatePopupShown) {
+            window._startupUpdatePopupShown = true;
+            const modal = document.getElementById('updateModal');
+            if (modal) {
+              renderUpdateModalContent(res);
+              modal.classList.add('open');
+            }
+          }
         } else {
           // If no update, only hide if we haven't already locked an update
           const pill = document.getElementById('updatePillBadge');
@@ -10703,7 +11100,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       const btnUpdate = document.getElementById('btnUpdateNow');
       const btnDismiss = document.getElementById('btnUpdateDismiss');
       const appPill = document.getElementById('appVersionPill');
-      const fallbackVer = (appPill && appPill.textContent.trim()) || 'v2.6.0';
+      const fallbackVer = (appPill && appPill.textContent.trim()) || 'v2.7.0';
 
       if (!info) {
         if (titleEl) titleEl.textContent = 'CHECKING FOR UPDATES...';
@@ -10727,7 +11124,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
         if (btnUpdate) {
           btnUpdate.style.display = 'inline-flex';
           btnUpdate.disabled = false;
-          btnUpdate.innerHTML = '<span>⚡</span><span id="btnUpdateNowLabel">Update Now</span>';
+          btnUpdate.innerHTML = '<span>⚡</span><span id="btnUpdateNowLabel">Download & Open</span>';
         }
         if (btnDismiss) btnDismiss.textContent = 'Remind Me Later';
       } else if (info.success) {
@@ -11674,6 +12071,14 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
     async function doStopMirror() {
       try {
         const res = await window.pywebview.api.stop_screen_mirror();
+        window.mirrorStreamRunning = false;
+        setDeviceOpControlsEnabled();
+        const mText = document.getElementById('mirrorProgressText');
+        const mBar = document.getElementById('mirrorProgressBar');
+        const mPct = document.getElementById('mirrorProgressPct');
+        if (mText) mText.textContent = 'Screen Mirror stopped.';
+        if (mBar) mBar.style.width = '0%';
+        if (mPct) mPct.textContent = '';
         log(apiDetail(res, 'Mirror stopped'), res && res.success ? 'info' : 'error');
         showToast('Screen mirror stopped', '⏹');
       } catch (e) {
@@ -11705,6 +12110,8 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       const mBar = document.getElementById('mirrorProgressBar');
       const mPct = document.getElementById('mirrorProgressPct');
       if (res.success) {
+        window.mirrorStreamRunning = true;
+        setDeviceOpControlsEnabled();
         if (mText) mText.textContent = res.message;
         if (mBar) mBar.style.width = '100%';
         if (mPct) mPct.textContent = '100%';
@@ -11722,6 +12129,7 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       }
     };
 
+    let recordElapsedTimer = null;
     async function doRecordScreen() {
       if (!currentDevice || deviceMode(currentDevice) !== 'ADB') {
         showToast('Connect the device in ADB mode first', '⚠️');
@@ -11730,20 +12138,34 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       if (!claimDeviceOp('record', 'Screen recording')) return;
       const serial = currentDevice.serial;
       const dur = parseInt(document.getElementById('recordDuration')?.value || '15', 10);
-      if (!Number.isInteger(dur) || dur < 5 || dur > 180) {
+      if (!Number.isInteger(dur) || (dur !== 0 && (dur < 5 || dur > 180))) {
         releaseDeviceOp('record');
         showToast('Invalid recording duration', '❌');
         return;
       }
       const btn = document.getElementById('btnRecordScreen');
+      const stopBtn = document.getElementById('btnStopRecord');
+      if (stopBtn) stopBtn.disabled = false;
       if (btn) {
         btn.disabled = true;
-        btn.innerHTML = `<span>⏳</span><span>Recording (${dur}s)...</span>`;
+        if (dur === 0) {
+          let sec = 0;
+          btn.innerHTML = `<span>⏳</span><span>Recording (0:00)...</span>`;
+          if (recordElapsedTimer) clearInterval(recordElapsedTimer);
+          recordElapsedTimer = setInterval(() => {
+            sec += 1;
+            const mm = Math.floor(sec / 60);
+            const ss = String(sec % 60).padStart(2, '0');
+            btn.innerHTML = `<span>⏳</span><span>Recording (${mm}:${ss})...</span>`;
+          }, 1000);
+        } else {
+          btn.innerHTML = `<span>⏳</span><span>Recording (${dur}s)...</span>`;
+        }
       }
       const rid = newDeviceOpRunId();
       activeRecordingRunId = rid;
-      showToast(`Recording phone screen (${dur}s)...`, '⏺️');
-      log(`[Screen Recorder] Recording ${dur} seconds video on ${serial}...`, 'info');
+      showToast(dur === 0 ? 'Recording started (Unlimited — click Stop anytime)...' : `Recording phone screen (${dur}s)...`, '⏺️');
+      log(`[Screen Recorder] Recording ${dur === 0 ? 'unlimited' : dur + 's'} video on ${serial}...`, 'info');
 
       try {
         const started = await window.pywebview.api.capture_screen_recording(serial, dur, rid);
@@ -11757,6 +12179,18 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
         releaseDeviceOp('record');
         clearRecordingRunState();
         log(`Recording error: ${apiDetail(err, err.message || err)}`, 'error');
+      }
+    }
+
+    async function doStopRecordScreen() {
+      if (!currentDevice || !currentDevice.serial) return;
+      const stopBtn = document.getElementById('btnStopRecord');
+      if (stopBtn) stopBtn.disabled = true;
+      showToast('Stopping recording & saving MP4...', '⏹');
+      try {
+        await window.pywebview.api.stop_screen_recording(currentDevice.serial);
+      } catch (e) {
+        log(`Stop recording error: ${apiDetail(e, e.message || e)}`, 'error');
       }
     }
 
@@ -11775,10 +12209,14 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
 
     function clearRecordingRunState() {
       activeRecordingRunId = null;
+      if (recordElapsedTimer) {
+        clearInterval(recordElapsedTimer);
+        recordElapsedTimer = null;
+      }
       const btn = document.getElementById('btnRecordScreen');
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = `<span>⏺️</span><span>Start Screen Recording</span>`;
+        btn.innerHTML = `<span>⏺️</span><span>Start Recording</span>`;
       }
       setDeviceOpControlsEnabled();
     }
@@ -12050,9 +12488,9 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
 
       scanDevices();
 
-      // Automatic In-App GitHub Update Sentinel
-      checkForUpdates();
-      setInterval(checkForUpdates, 15 * 60 * 1000); // Poll every 15 min
+      // Automatic In-App GitHub Update Sentinel (instant popup on startup if new version exists)
+      checkForUpdates(true);
+      setInterval(() => checkForUpdates(false), 15 * 60 * 1000); // Poll every 15 min
     }
 
     if (window.pywebview && window.pywebview.api) {
