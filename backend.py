@@ -8515,68 +8515,69 @@ try {
 
             _notify(99, "Preparing detached in-place installer...")
 
-            # 3. Create updater batch script in %TEMP%
-            parent_pid = os.getpid()
-            bat_path = os.path.join(tempfile.gettempdir(), f"rom_flasher_updater_{int(time.time())}.bat")
-            bat_script = f"""@echo off
-chcp 65001 >nul
-setlocal enabledelayedexpansion
-title ROM Flasher Tool - Applying In-Place Update...
+            # 3. Create detached PowerShell updater script in %TEMP%
+            # (Unlike cmd.exe `timeout /t`, PowerShell `Start-Sleep` works reliably without a console,
+            # and waiting on both child PID and PyInstaller bootloader parent PID releases the .exe lock.)
+            child_pid = os.getpid()
+            parent_pid = os.getppid() if hasattr(os, "getppid") else 0
+            ps1_path = os.path.join(tempfile.gettempdir(), f"rom_flasher_updater_{int(time.time())}.ps1")
+            target_ps = target_exe.replace("'", "''")
+            dl_ps = download_temp.replace("'", "''")
+            ps1_script = f"""$ErrorActionPreference = 'SilentlyContinue'
+$target = '{target_ps}'
+$dl = '{dl_ps}'
+$pids = @({child_pid}, {parent_pid}) | Where-Object {{ $_ -gt 0 }}
 
-echo =======================================================
-echo     ROM FLASHER TOOL - 1-CLICK IN-PLACE AUTO UPDATER
-echo =======================================================
-echo [1/3] Waiting for active ROM Flasher Tool (PID: {parent_pid}) to terminate...
-timeout /t 1 /nobreak >nul
-taskkill /F /PID {parent_pid} >nul 2>&1
-timeout /t 1 /nobreak >nul
+Start-Sleep -Milliseconds 600
+foreach ($p in $pids) {{
+    Wait-Process -Id $p -Timeout 4 -ErrorAction SilentlyContinue
+    if (Get-Process -Id $p -ErrorAction SilentlyContinue) {{
+        Stop-Process -Id $p -Force -ErrorAction SilentlyContinue
+    }}
+}}
 
-echo [2/3] Replacing executable:
-echo Target: "{target_exe}"
-set RETRY_COUNT=0
-:REPLACE_RETRY
-move /y "{download_temp}" "{target_exe}" >nul 2>&1
-if exist "{download_temp}" (
-    set /a RETRY_COUNT+=1
-    if !RETRY_COUNT! leq 20 (
-        timeout /t 1 /nobreak >nul
-        goto REPLACE_RETRY
-    )
-)
+$replaced = $false
+for ($i = 0; $i -lt 40; $i++) {{
+    try {{
+        if (Test-Path -LiteralPath $dl) {{
+            [System.IO.File]::Copy($dl, $target, $true)
+            Remove-Item -LiteralPath $dl -Force -ErrorAction SilentlyContinue
+            $replaced = $true
+            break
+        }}
+    }} catch {{
+        Start-Sleep -Milliseconds 300
+    }}
+}}
 
-if exist "{download_temp}" (
-    echo [ERROR] Replacement failed after 20 retries. Update NOT applied.
-    exit /b 1
-)
+if ($replaced -and (Test-Path -LiteralPath $target)) {{
+    Remove-Item Env:_MEIPASS -ErrorAction SilentlyContinue
+    Remove-Item Env:_MEIPASS2 -ErrorAction SilentlyContinue
+    Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
+}}
 
-echo [3/3] Relaunching updated ROM Flasher Tool...
-set _MEIPASS=
-set _MEIPASS2=
-start "" "{target_exe}"
-
-:: Self-destruct updater script
-(goto) 2>nul & del "%~f0"
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 """
-            with open(bat_path, "w", encoding="utf-8") as bat_file:
-                bat_file.write(bat_script)
+            with open(ps1_path, "w", encoding="utf-8") as ps_file:
+                ps_file.write(ps1_script)
 
             _notify(100, "Update installed! Restarting ROM Flasher Tool now...")
 
-            # 4. Launch detached batch process and exit
+            # 4. Launch detached hidden PowerShell updater and exit
             def _trigger_restart():
-                time.sleep(0.8)
+                time.sleep(0.5)
                 try:
                     cflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
                     if sys.platform == "win32":
                         cflags |= subprocess.CREATE_NO_WINDOW
                     subprocess.Popen(
-                        ["cmd.exe", "/c", bat_path],
+                        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps1_path],
                         creationflags=cflags,
                         close_fds=True,
                     )
                 except Exception as ex:
                     print(f"Updater Popen error: {ex}")
-                time.sleep(0.3)
+                time.sleep(0.25)
                 os._exit(0)
 
             threading.Thread(target=_trigger_restart, daemon=True).start()
