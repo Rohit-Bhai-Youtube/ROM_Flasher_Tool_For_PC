@@ -30,7 +30,7 @@ if sys.platform == "win32":
     import msvcrt
 
 # Application Version & GitHub Update Metadata
-APP_VERSION = "v2.7.0"
+APP_VERSION = "v2.8.0"
 GITHUB_REPO = "Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
