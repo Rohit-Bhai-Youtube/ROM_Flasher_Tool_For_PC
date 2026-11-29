@@ -8567,12 +8567,15 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
             def _trigger_restart():
                 time.sleep(0.5)
                 try:
-                    cflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                    cflags = subprocess.CREATE_NEW_PROCESS_GROUP
                     if sys.platform == "win32":
                         cflags |= subprocess.CREATE_NO_WINDOW
                     subprocess.Popen(
                         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps1_path],
                         creationflags=cflags,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
                         close_fds=True,
                     )
                 except Exception as ex:
