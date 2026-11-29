@@ -10778,10 +10778,8 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
       renderUpdateModalContent(window.latestUpdateInfo);
       modal.classList.add('open');
 
-      if (!window.latestUpdateInfo) {
-        await checkForUpdates();
-        renderUpdateModalContent(window.latestUpdateInfo);
-      }
+      await checkForUpdates();
+      renderUpdateModalContent(window.latestUpdateInfo);
     }
 
     function closeUpdateModal() {

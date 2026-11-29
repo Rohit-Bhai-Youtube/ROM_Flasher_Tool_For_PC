@@ -7881,7 +7881,7 @@ try {
         try:
             req = urllib.request.Request(
                 GITHUB_LATEST_RELEASE_API,
-                headers={"User-Agent": "ROM-Flasher-Tool-PC"}
+                headers={"User-Agent": "ROM-Flasher-Tool-PC", "Cache-Control": "no-cache"}
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
