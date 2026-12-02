@@ -2,7 +2,7 @@
 
 <img src="assets/logo.png" width="125" alt="ROM Flasher Tool Logo">
 
-# ⚡ ROM Flasher Tool for PC (Windows) — v2.0.0
+# ⚡ ROM Flasher Tool for PC (Windows)
 ### *The Ultimate Android Flashing, Wireless ADB, Mi Unlock, Rooting, EFS & EDL/BROM Unbrick Suite with Apple Liquid Glass UI*
 
 [![Release](https://img.shields.io/github/v/release/Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC?color=00e5ff&style=for-the-badge&logo=windows)](https://github.com/Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC/releases/latest)
@@ -16,7 +16,7 @@
   <b>1-Click Fastboot & ARB Bypass</b> • <b>Wireless ADB (QR & Auto-Discover)</b> • <b>Smart Mi Account Unlock</b> • <b>KernelSU / Magisk / APatch / SukiSU Ultra</b> • <b>EDL 9008 & MTK BROM Unbrick</b> • <b>Structured IMEI/EFS Studio</b>
 </p>
 
-[📥 **Download Latest v2.0.0 .EXE**](https://github.com/Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC/releases/latest) • [📱 **No PC? Android-to-Android Version**](https://github.com/Rohit-Bhai-Youtube/rom-flasher-tool) • [📺 **YouTube (@Rom_Flasher)**](https://www.youtube.com/@Rom_Flasher) • [🌐 **Guides (romflasher.in)**](https://romflasher.in)
+[📥 **Download Latest .EXE**](https://github.com/Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC/releases/latest) • [📱 **No PC? Android-to-Android Version**](https://github.com/Rohit-Bhai-Youtube/rom-flasher-tool) • [📺 **YouTube (@Rom_Flasher)**](https://www.youtube.com/@Rom_Flasher) • [🌐 **Guides (romflasher.in)**](https://romflasher.in)
 
 </div>
 
@@ -36,9 +36,9 @@
 
 ---
 
-## 🔥 What's New in v2.0.0
+## 🔥 Core Modules & Highlights
 
-| Module | What's Upgraded in v2.0.0 |
+| Module | Key Capabilities |
 | :--- | :--- |
 | **📶 Wireless ADB (Main Screen)** | Direct **Wireless ADB** pill next to Dynamic Island! Core UDP `5353` mDNS auto-discovery shows all nearby Wi-Fi phones by real name, plus **QR Code Pairing**, **6-digit Pairing Code**, **1-Click USB → Wi-Fi**, and saved IP history. |
 | **🔐 Smart Bootloader Unlock** | Auto-detects **Pixel/Nothing/OnePlus** (standard Fastboot unlock) vs **Xiaomi/POCO/Redmi** (opens integrated **Mi Account Login & Unlock** popup with server `encryptData` token). |
