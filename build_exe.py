@@ -9,7 +9,7 @@ def build():
 
     print("Building ROM Flasher Tool executable...")
     
-    icon_path = os.path.join(base_dir, "icon.ico")
+    icon_path = "icon.ico"
     ui_data = f"ui{os.pathsep}ui"
     devices_data = f"xiaomi_devices.json{os.pathsep}."
     drivers_data = f"drivers{os.pathsep}drivers"

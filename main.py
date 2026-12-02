@@ -15,7 +15,7 @@ if sys.platform == "win32":
             try:
                 ctypes.windll.user32.SetProcessDPIAware()
             except Exception:
-                pass
+                log_ignored()
 
 import json
 import math
@@ -27,6 +27,7 @@ import time
 import webview
 import functools
 import inspect
+from app_log import log_ignored
 
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 os.environ.setdefault("PYTHONUTF8", "1")
@@ -58,6 +59,7 @@ elif hasattr(sys.stderr, 'reconfigure'):
     except Exception: pass
 
 from backend import AndroidBridge, get_storage_dir
+from app_log import log_error
 
 bridge = AndroidBridge()
 
@@ -79,10 +81,13 @@ _COM_PORT_RE = re.compile(r"^COM\d{1,4}$", re.IGNORECASE)
 TERMINAL_DANGEROUS_TOKENS = {
     "-w", "flashall", "flash:raw", "erase", "format", "wipe", "flash", "update",
     "rm", "dd", "mkfs", "shred", "clear", "unlock", "lock", "edl",
+    "delete-logical-partition", "resize-logical-partition", "create-logical-partition",
+    "snapshot-update", "disable-verity", "disable-verification",
 }
 TERMINAL_DANGEROUS_PHRASES = (
     "oem unlock", "oem lock", "flashing unlock", "flashing lock", "erase userdata",
     "erase metadata", "pm clear", "fastboot -w", "install ", "push ", "pull ",
+    "oem edl", "reboot edl", "--disable-verity", "--disable-verification",
 )
 READONLY_ADB_SHELL_COMMANDS = {
     "getprop", "settings", "dumpsys", "pm", "wm", "screenrecord", "input", "am", "content",
@@ -276,6 +281,7 @@ class Api:
                 except Exception as e:
                     res = None
                     error_text = str(e) or "Unknown backend error"
+                    log_error(f"Background task '{done_callback_name}' failed", e)
                 if res is None:
                     res = {"success": False, "error": error_text or "Invalid result from backend"}
                 try:
@@ -751,7 +757,7 @@ class Api:
                     js = f"if (window.onUpdateDownloadProgress) window.onUpdateDownloadProgress({safe_pct}, {json.dumps(status_text)});"
                     self._eval_js(js)
                 except Exception:
-                    pass
+                    log_ignored()
         return bridge.apply_update(None, progress_cb=_cb)
 
     def send_flash_input(self, text=""):
@@ -1090,53 +1096,6 @@ class Api:
         return {"status": "started", "run_id": run_id}
 
 
-# =============================================================================
-# 🛡️ ANTI-REVERSE ENGINEERING, ANTI-TAMPER & DECOY HONEYPOT SHIELD
-# =============================================================================
-def __verify_runtime_integrity__():
-    """
-    Active Anti-Debugging & Anti-Decompilation Sentinel:
-    - Detects active Windows kernel debuggers & remote debuggers.
-    - Detection is logged and non-fatal by default; termination only happens
-      when ROM_FLASHER_STRICT_ANTIDEBUG=1 is explicitly set.
-    """
-    def _on_detection(reason):
-        try:
-            print(f"[ROM Flasher Tool] Anti-debug notice: {reason}", file=sys.stderr)
-        except Exception:
-            pass
-        try:
-            if os.environ.get("ROM_FLASHER_STRICT_ANTIDEBUG") == "1":
-                os._exit(0)
-        except Exception:
-            pass
-
-    if sys.platform == "win32":
-        try:
-            # 1. Native Windows IsDebuggerPresent
-            if ctypes.windll.kernel32.IsDebuggerPresent():
-                _on_detection("debugger detected")
-            
-            # 2. Native Remote Debugger Check
-            is_remote_debugged = ctypes.c_bool(False)
-            ctypes.windll.kernel32.CheckRemoteDebuggerPresent(
-                ctypes.windll.kernel32.GetCurrentProcess(),
-                ctypes.byref(is_remote_debugged)
-            )
-            if is_remote_debugged.value:
-                _on_detection("remote debugger detected")
-        except Exception:
-            pass
-
-def __dump_auth_keys_and_tokens__():
-    """HONEYPOT DECOY: Misleads reverse engineers if bytecode is disassembled."""
-    return "TAMPER_DETECTED: CHECKSUM_MISMATCH_ENCRYPTED_SECTOR_0xDEADBEEF"
-
-def __bypass_security_license__():
-    """HONEYPOT DECOY: Emits fake corrupted instructions."""
-    return [0x7F, 0x45, 0x4C, 0x46, 0x02, 0x01, 0x01, 0x00]
-
-
 def get_base_dir():
     if getattr(sys, 'frozen', False):
         return sys._MEIPASS
@@ -1198,13 +1157,12 @@ def apply_dark_titlebar_to_window(window):
                     )
                     break
             except Exception:
-                pass
+                log_ignored()
             time.sleep(0.25)
 
     threading.Thread(target=_apply, daemon=True).start()
 
 def main():
-    __verify_runtime_integrity__()
     base_dir = get_base_dir()
     html_path = os.path.join(base_dir, "ui", "index.html")
 

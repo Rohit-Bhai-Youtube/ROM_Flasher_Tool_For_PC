@@ -7101,8 +7101,8 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
     }
 
     setInterval(() => {
-      if (activeBusyOps === 0) scanDevices();
-    }, 1500);
+      if (activeBusyOps === 0 && !document.hidden) scanDevices();
+    }, 3000);
 
     // QUICK REBOOT POPOVER
     function toggleQuickReboot(event) {

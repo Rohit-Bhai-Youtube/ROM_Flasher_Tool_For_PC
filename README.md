@@ -107,9 +107,22 @@
 
 ## 📥 Download Standalone Executable (.EXE)
 
-1. Download **`ROM_Flasher_Tool.exe`** from **[Latest Releases](https://github.com/Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC/releases/latest)**.
+1. Download **`ROM_Flasher_Tool_For_PC.exe`** from **[Latest Releases](https://github.com/Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC/releases/latest)**.
 2. Run directly on **Windows 10 / Windows 11 (64-bit)** — no Python installation required.
 3. Built-in **1-Click Auto-Updater** notifies you whenever a newer release drops.
+
+---
+
+## 🛠️ For Developers
+
+```bash
+pip install -r requirements.txt   # install dependencies
+python tests/test_core.py         # run tests
+python build_exe.py               # build the EXE into dist/
+```
+
+* **Logs:** Errors are saved to `Desktop\ROM_Flasher_Storage\logs\app.log`. Attach this file when reporting a bug.
+* **Releases:** Pushing a tag like `v3.1.2` runs `.github/workflows/release.yml`, which tests, builds, and publishes the EXE automatically.
 
 ---
 

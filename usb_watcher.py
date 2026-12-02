@@ -4,6 +4,7 @@ import os
 import sys
 import shutil
 import re
+from app_log import log_ignored
 
 def find_tool(name):
     """Locate a platform tool via PATH, bundled tools/, script dir, then legacy C:\\adb."""
@@ -41,7 +42,7 @@ def check_devices():
                 if re.match(r"^\S+\s+(device|recovery|sideload)$", l):
                     return True
         except Exception:
-            pass
+            log_ignored()
 
     # Check Fastboot
     fastboot_path = find_tool("fastboot")
@@ -52,7 +53,7 @@ def check_devices():
                 if re.match(r"^\S+\s+fastboot\b", l.strip()):
                     return True
         except Exception:
-            pass
+            log_ignored()
 
     return False
 

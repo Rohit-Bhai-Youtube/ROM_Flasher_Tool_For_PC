@@ -1,0 +1,11 @@
+pywebview==6.2.1
+pythonnet==3.2.1
+payload_dumper==0.3.0
+protobuf==3.20.3
+py7zr==1.1.4
+pyaes==1.6.1
+qrcode==8.2
+requests==2.34.2
+migate==1.1.11
+miunlock==1.7.5
+pyinstaller==6.22.3

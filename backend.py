@@ -23,6 +23,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
 from typing import Dict, Any, List, Optional
+from app_log import log_ignored
 
 if sys.platform == "win32":
     import ctypes
@@ -179,7 +180,7 @@ def load_xiaomi_devices() -> List[Dict[str, Any]]:
                 with open(p, "r", encoding="utf-8") as f:
                     return json.load(f)
             except:
-                pass
+                log_ignored()
     return []
 
 # Fastboot Codenames to Commercial Names
@@ -520,14 +521,14 @@ def rom_requests_avb_disable(*paths) -> bool:
                                 if _payload_manifest_has_flags(pf):
                                     return True
             except Exception:
-                pass
+                log_ignored()
         elif str(path).lower().endswith(".bin"):
             try:
                 with open(path, "rb") as pf:
                     if _payload_manifest_has_flags(pf):
                         return True
             except Exception:
-                pass
+                log_ignored()
         elif str(path).lower().endswith((".bat", ".cmd", ".sh")):
             if _check_file(path):
                 return True
@@ -552,7 +553,7 @@ def extract_payload_images(source_path: str, out_dir: str, target_names: Optiona
             try:
                 progress_cb(msg, pct)
             except Exception:
-                pass
+                log_ignored()
 
     def _check_cancel():
         if cancel_event is not None and cancel_event.is_set():
@@ -686,7 +687,7 @@ def extract_payload_images(source_path: str, out_dir: str, target_names: Optiona
                     if os.path.exists(tmp_img):
                         os.remove(tmp_img)
                 except Exception:
-                    pass
+                    log_ignored()
                 raise
             extracted.append(out_img)
             h = hashlib.sha256()
@@ -725,7 +726,7 @@ def extract_payload_images(source_path: str, out_dir: str, target_names: Optiona
                 try:
                     os.remove(tmp_payload)
                 except Exception:
-                    pass
+                    log_ignored()
 
     with open(source_path, "rb") as pf:
         return _dump(pf, os.path.getsize(source_path))
@@ -1274,7 +1275,7 @@ def is_recovery_zip(path: str) -> bool:
                 if low.startswith(_RECOVERY_INSTALL_DIR + "/") and low.endswith(("update-binary", "updater-script")):
                     return True
     except Exception:
-        pass
+        log_ignored()
     return False
 
 
@@ -1305,7 +1306,7 @@ def source_identity(path: str, include_hash: bool = True, strong: bool = False) 
                         h.update(fh.read(sample))
                 ident += "|" + h.hexdigest()
             except Exception:
-                pass
+                log_ignored()
         return ident
     except Exception:
         return os.path.normcase(os.path.abspath(path))
@@ -1750,7 +1751,7 @@ class AndroidBridge:
             try:
                 os.makedirs(desktop_keys_dir, exist_ok=True)
             except Exception:
-                pass
+                log_ignored()
 
             user_android = os.path.expanduser("~/.android")
             os.makedirs(user_android, exist_ok=True)
@@ -1775,7 +1776,7 @@ class AndroidBridge:
                         if os.path.exists(user_pub):
                             shutil.copy2(user_pub, desk_pub)
                     except Exception:
-                        pass
+                        log_ignored()
             # 2. Sync from tool or desktop storage to user ~/.android if missing
             elif os.path.exists(tool_key) and not os.path.exists(user_key):
                 shutil.copy2(tool_key, user_key)
@@ -1787,14 +1788,14 @@ class AndroidBridge:
                     if os.path.exists(desk_pub):
                         shutil.copy2(desk_pub, user_pub)
                 except Exception:
-                    pass
+                    log_ignored()
 
             # Export ADB_VENDOR_KEYS globally in process environment
             active_key = user_key if os.path.exists(user_key) else tool_key
             if os.path.exists(active_key):
                 os.environ["ADB_VENDOR_KEYS"] = active_key
         except Exception:
-            pass
+            log_ignored()
 
     def is_device_action_busy(self) -> bool:
         """True while a terminal/unlock/EDL/mirror/recovery operation owns the device."""
@@ -1851,7 +1852,7 @@ class AndroidBridge:
             try:
                 proc.communicate()
             except Exception:
-                pass
+                log_ignored()
             return {"success": False, "code": -1, "stdout": "", "stderr": "Command timed out", "output": "Command timed out"}
         except Exception as e:
             return {"success": False, "code": -2, "stdout": "", "stderr": str(e), "output": str(e)}
@@ -2035,7 +2036,7 @@ class AndroidBridge:
                             v = line.split(']: [')[1].strip('[] ')
                             props[k] = v
                         except:
-                            pass
+                            log_ignored()
 
             brand = props.get("ro.product.brand", props.get("ro.product.manufacturer", "")).capitalize()
             internal_model = props.get("ro.product.model", props.get("ro.product.device", "Android"))
@@ -2115,7 +2116,7 @@ class AndroidBridge:
                         try:
                             info["battery_level"] = int(b_line.split(":", 1)[1].strip())
                         except:
-                            pass
+                            log_ignored()
                     elif b_line.startswith("status:"):
                         st = b_line.split(":", 1)[1].strip()
                         if st == "2":
@@ -2131,7 +2132,7 @@ class AndroidBridge:
                             temp_val = int(b_line.split(":", 1)[1].strip())
                             info["battery_temp"] = f"{temp_val / 10.0:.1f}°C"
                         except:
-                            pass
+                            log_ignored()
 
         elif mode == "FASTBOOT":
             raw_prod = self._get_fastboot_var(serial, "product")
@@ -2173,7 +2174,7 @@ class AndroidBridge:
                     info["battery_level"] = pct
                     info["battery_status"] = f"{pct}% ({mv}mV)"
                 except:
-                    pass
+                    log_ignored()
 
         return info
 
@@ -2492,7 +2493,7 @@ class AndroidBridge:
             try:
                 os.remove(marker)
             except Exception:
-                pass
+                log_ignored()
             os.makedirs(extract_dest, exist_ok=True)
 
         _cb("Extracting ROM package... (Please wait)", 15)
@@ -2504,7 +2505,7 @@ class AndroidBridge:
             try:
                 os.remove(marker)
             except Exception:
-                pass
+                log_ignored()
             return {"success": False, "error": f"Extraction failed: {str(e)}",
                     "unsupported_format": isinstance(e, UnsupportedPackageFormatError)}
 
@@ -2573,7 +2574,7 @@ class AndroidBridge:
             try:
                 os.remove(temp_f.name)
             except:
-                pass
+                log_ignored()
             return fastboot_result_ok(res)
         except:
             return False
@@ -2817,7 +2818,7 @@ class AndroidBridge:
             try:
                 proc.terminate()
             except Exception:
-                pass
+                log_ignored()
         return {"success": True, "output": "1-click flash cancellation requested."}
 
     @device_action_locked
@@ -3037,7 +3038,7 @@ class AndroidBridge:
                                 zip_candidates.append((1 if root_payload else 0,
                                                        os.path.getsize(candidate), candidate))
                     except Exception:
-                        pass
+                        log_ignored()
             if zip_candidates:
                 zip_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
                 sideload_source = zip_candidates[0][2]
@@ -3087,7 +3088,7 @@ class AndroidBridge:
                             _log(f"⚠️ Product mismatch notice (non-blocking): fastboot product '{fb_product_raw}' "
                                  f"vs ROM codename '{rom_codename}'. Continuing for ported ROMs.", 52)
                 except Exception:
-                    pass
+                    log_ignored()
 
                 extracted_files = extract_payload_images(
                     payload_source, out_images, core_targets,
@@ -3363,7 +3364,7 @@ class AndroidBridge:
                         try:
                             early_reboot_thread.join(timeout=12)
                         except Exception:
-                            pass
+                            log_ignored()
 
                 # Generous, configurable guard - only a last resort for a truly stalled transfer.
                 try:
@@ -3408,12 +3409,12 @@ class AndroidBridge:
                                     break
                                 q.put(raw_line)
                         except Exception:
-                            pass
+                            log_ignored()
                         finally:
                             try:
                                 out_pipe.close()
                             except Exception:
-                                pass
+                                log_ignored()
 
                     reader_t = threading.Thread(target=_enqueue_output, args=(proc_side.stdout, q_side), daemon=True)
                     reader_t.start()
@@ -3449,7 +3450,7 @@ class AndroidBridge:
                                 else:
                                     _log(sl, 96)
                         except queue.Empty:
-                            pass
+                            log_ignored()
 
                         # 2. Check if adb sideload process exited on its own
                         if proc_side.poll() is not None:
@@ -3478,7 +3479,7 @@ class AndroidBridge:
                             try:
                                 proc_side.kill()
                             except Exception:
-                                pass
+                                log_ignored()
                             break
 
                     # Reap the process (avoids zombies/unread pipes after a timeout kill).
@@ -3486,12 +3487,12 @@ class AndroidBridge:
                         try:
                             proc_side.communicate(timeout=10)
                         except Exception:
-                            pass
+                            log_ignored()
                     else:
                         try:
                             reader_t.join(timeout=2)
                         except Exception:
-                            pass
+                            log_ignored()
                     side_exit = proc_side.poll()
                     all_side_out = "\n".join(sideload_lines)
                     low_out = all_side_out.lower()
@@ -3857,7 +3858,7 @@ class AndroidBridge:
                                 rom_region = text
                                 break
                         except Exception:
-                            pass
+                            log_ignored()
 
                 dev_hwc = self._get_fastboot_var(serial, "ro.boot.hwc") or self._get_fastboot_var(serial, "hwc") or self._get_fastboot_var(serial, "sku")
                 if not dev_hwc:
@@ -4012,7 +4013,7 @@ class AndroidBridge:
                                     part_name = parts[f_idx + 1].strip('"\'')
                                     _log(f"⚡ Flashing: [{part_name}]", min(95, step_pct))
                             except:
-                                pass
+                                log_ignored()
                         elif " erase " in l_low:
                             parts = line_s.split()
                             try:
@@ -4021,7 +4022,7 @@ class AndroidBridge:
                                     part_name = parts[e_idx + 1].strip('"\'')
                                     _log(f"🧹 Erasing: [{part_name}]", min(95, step_pct))
                             except:
-                                pass
+                                log_ignored()
                         elif "set_active" in l_low:
                             parts = line_s.split()
                             try:
@@ -4030,7 +4031,7 @@ class AndroidBridge:
                                     slot_name = parts[s_idx + 1].strip('"\'')
                                     _log(f"🔄 Setting Active Slot: [{slot_name}]", min(95, step_pct))
                             except:
-                                pass
+                                log_ignored()
                         elif "[rom flasher" in l_low:
                             _log(line_s, min(95, step_pct))
                         return
@@ -4104,7 +4105,7 @@ class AndroidBridge:
             try:
                 os.remove(clean_bat)
             except:
-                pass
+                log_ignored()
 
             # Many custom OEM scripts omit `|| exit /b 1` and still print FAILED;
             # cmd.exe returncode 0 alone is NOT proof of success.
@@ -4555,7 +4556,7 @@ class AndroidBridge:
                 try:
                     os.remove(temp_dl)
                 except Exception:
-                    pass
+                    log_ignored()
 
     def install_root_workflow(self, serial: str, framework_name: str, boot_img_path: Optional[str] = None) -> Dict[str, Any]:
         logs = [f"Starting Root Workflow for [{framework_name}]..."]
@@ -5203,7 +5204,7 @@ class AndroidBridge:
                             if 10 <= num <= 20:
                                 parsed_android = f"Android {num}"
                         except Exception:
-                            pass
+                            log_ignored()
 
                     # 2. Search in title or description for explicit "Android 16", "Android 15", etc.
                     if not parsed_android:
@@ -5214,7 +5215,7 @@ class AndroidBridge:
                                 if 10 <= num <= 20:
                                     parsed_android = f"Android {num}"
                             except Exception:
-                                pass
+                                log_ignored()
 
                     # 3. Search in link/filename for delimiter-bounded Android version token (_16.0_, -user-16.0-, etc.)
                     if not parsed_android:
@@ -5225,7 +5226,7 @@ class AndroidBridge:
                                 if 9 <= num <= 20:
                                     parsed_android = f"Android {num}"
                             except Exception:
-                                pass
+                                log_ignored()
 
                     # 4. Fallback based on HyperOS / MIUI base version
                     if not parsed_android:
@@ -5298,7 +5299,7 @@ class AndroidBridge:
                 with open(path + ".complete", "w", encoding="utf-8") as mf:
                     mf.write(str(os.path.getsize(path)))
         except Exception:
-            pass
+            log_ignored()
 
     def download_xiaomi_boot_images(self, codename: str, version: str, download_url: str, recovery_url: Optional[str] = None, progress_cb=None) -> Dict[str, Any]:
         """
@@ -5317,7 +5318,7 @@ class AndroidBridge:
                 try:
                     progress_cb(msg, pct)
                 except:
-                    pass
+                    log_ignored()
 
         _report(f"Preparing to download boot images for {clean_code} ({version})...", 5)
         # Android 13+ devices need init_boot.img too; never report success with a
@@ -5343,7 +5344,7 @@ class AndroidBridge:
                 try:
                     os.remove(os.path.join(out_dir, name))
                 except Exception:
-                    pass
+                    log_ignored()
             return {"success": False, "cancelled": True, "error": "Download cancelled", "logs": logs}
 
         def _expected_ok():
@@ -5388,7 +5389,7 @@ class AndroidBridge:
                             recovery_url = v_item["recovery_url"]
                             break
             except:
-                pass
+                log_ignored()
 
         raw_zip_targets = []
         if recovery_url and recovery_url.endswith('.zip'):
@@ -6002,7 +6003,7 @@ class AndroidBridge:
                         if pkg:
                             return pkg
                 except Exception:
-                    pass
+                    log_ignored()
             return ""
 
         # 1. Directory Installation (e.g. from App_Backups/<AppName_PackageName>/)
@@ -6342,7 +6343,7 @@ class AndroidBridge:
                     proc.kill()
                     proc.communicate()
             except Exception:
-                pass
+                log_ignored()
 
             # Method 3: staging via a unique device temp path
             stage = self.run_cmd(
@@ -6372,13 +6373,13 @@ class AndroidBridge:
                 try:
                     self.run_cmd(cleanup_cmd, timeout=10)
                 except Exception:
-                    pass
+                    log_ignored()
             for leftover in (partial, local_dest):
                 try:
                     if os.path.exists(leftover) and os.path.getsize(leftover) == 0:
                         os.remove(leftover)
                 except Exception:
-                    pass
+                    log_ignored()
 
     def backup_packages(self, serial: str, pkg_list: List[str], backup_folder: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -6481,7 +6482,7 @@ class AndroidBridge:
                     try:
                         shutil.copy2(pulled_apks[0], os.path.join(target_app_dir, f"{clean_pkg}.apk"))
                     except Exception:
-                        pass
+                        log_ignored()
 
             # 3. Pull Game OBB Expansion Data (/sdcard/Android/obb/<pkg>)
             has_obb = False
@@ -6561,7 +6562,7 @@ class AndroidBridge:
                 try:
                     shutil.rmtree(target_app_dir, ignore_errors=True)
                 except Exception:
-                    pass
+                    log_ignored()
                 detail = f"Could not pull any APK or data files for {clean_pkg}. Permission denied or app missing."
                 failed.append({"package": clean_pkg, "error": detail})
                 logs.append(f"⚠️ {detail}")
@@ -6626,7 +6627,7 @@ pause
                 with open(restore_bat_path, "w", encoding="utf-8") as bf:
                     bf.write(bat_content)
             except Exception:
-                pass
+                log_ignored()
 
             # 7. Save Backup Manifest JSON
             manifest = {
@@ -6648,7 +6649,7 @@ pause
                 with open(os.path.join(target_app_dir, "backup_manifest.json"), "w", encoding="utf-8") as mf:
                     json.dump(manifest, mf, indent=2)
             except Exception:
-                pass
+                log_ignored()
 
             logs.append(f"🎉 Fully backed up: {safe_name} ({clean_pkg}) -> {target_app_dir}")
             count += 1
@@ -6714,7 +6715,7 @@ pause
                         try:
                             total_bytes += os.path.getsize(os.path.join(walk_root, fn))
                         except OSError:
-                            pass
+                            log_ignored()
 
                 backups.append({
                     "folder": entry,
@@ -7184,7 +7185,7 @@ try {
                 try:
                     os.remove(temp_vbmeta)
                 except Exception:
-                    pass
+                    log_ignored()
 
     @device_action_locked
     def boot_image(self, serial: str, file_path: str) -> Dict[str, Any]:
@@ -7195,7 +7196,7 @@ try {
             if info.get("valid") and int(info.get("header_version", 0) or 0) >= 4:
                 return {"success": False, "output": "Cannot 'fastboot boot' an init_boot image (header v4+). Flash init_boot directly instead."}
         except Exception:
-            pass
+            log_ignored()
         if "init_boot" in os.path.basename(file_path).lower():
             return {"success": False, "output": "Cannot 'fastboot boot' an init_boot.img! On Android 13+, fastboot boot only works with boot.img (or flash init_boot directly)."}
         ready = self._ensure_fastboot_ready(serial, need_fastbootd=False)
@@ -7300,7 +7301,7 @@ try {
                 with open(session_file, "r", encoding="utf-8") as sf:
                     cached_uid = json.load(sf).get("userId")
             except Exception:
-                pass
+                log_ignored()
 
         return {
             "success": True,
@@ -7318,7 +7319,7 @@ try {
             try:
                 os.remove(session_file)
             except Exception:
-                pass
+                log_ignored()
         return {"success": True}
 
     @device_action_locked
@@ -7528,7 +7529,7 @@ try {
             try:
                 os.chmod(tmp_token, 0o600)
             except Exception:
-                pass
+                log_ignored()
             st_res = self.run_cmd([self.fastboot_path, "-s", fb_serial, "stage", str(tmp_token)], timeout=30)
             logs.append(st_res.get("output", ""))
             if not fastboot_result_ok(st_res):
@@ -7608,7 +7609,7 @@ try {
                 try:
                     progress_cb(msg, pct)
                 except Exception:
-                    pass
+                    log_ignored()
 
         if not os.path.isfile(file_path):
             err = f"ZIP file not found: {file_path}"
@@ -7751,7 +7752,7 @@ try {
                 try:
                     proc.wait(timeout=10)
                 except Exception:
-                    pass
+                    log_ignored()
             rc = proc.returncode if proc.poll() is not None else -1
             output = "\n".join(out_lines)
         except subprocess.TimeoutExpired as e:
@@ -7766,7 +7767,7 @@ try {
                 try:
                     proc.stdout.close()
                 except Exception:
-                    pass
+                    log_ignored()
 
         low = output.lower()
         completion_phrases = (
@@ -7844,7 +7845,7 @@ try {
             with open(hist_file, "w", encoding="utf-8") as f:
                 json.dump(hist[:6], f)
         except Exception:
-            pass
+            log_ignored()
 
     def wireless_adb_history(self) -> Dict[str, Any]:
         hist_file = os.path.join(os.path.expanduser("~"), ".rom_flasher_wireless_history.json")
@@ -7853,7 +7854,7 @@ try {
                 with open(hist_file, "r", encoding="utf-8") as f:
                     return {"success": True, "history": json.load(f)}
             except Exception:
-                pass
+                log_ignored()
         return {"success": True, "history": []}
 
     def wireless_adb_qr_generate(self) -> Dict[str, Any]:
@@ -7924,7 +7925,7 @@ try {
                     sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
                     joined = True
                 except Exception:
-                    pass
+                    log_ignored()
             if not joined:
                 mreq = struct.pack("4sl", socket.inet_aton("224.0.0.251"), socket.INADDR_ANY)
                 sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
@@ -7943,7 +7944,7 @@ try {
                         q = b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" + svc + b"\x00\x0c\x00\x01"
                         sock.sendto(q, ("224.0.0.251", 5353))
                 except Exception:
-                    pass
+                    log_ignored()
 
             t0 = time.time()
             while time.time() - t0 < timeout_s:
@@ -7983,10 +7984,10 @@ try {
                                     kv[k] = v
                             txt_map[name] = kv
                 except socket.timeout:
-                    pass
+                    log_ignored()
             sock.close()
         except Exception:
-            pass
+            log_ignored()
 
         seen = set()
         for name, ip, port in srv_records:
@@ -8196,7 +8197,7 @@ try {
                 try:
                     progress_cb(msg, pct)
                 except Exception:
-                    pass
+                    log_ignored()
 
         def _fail(err, code=None, cancelled=False):
             res = {"success": False, "error": str(err), "logs": logs, "cancelled": cancelled}
@@ -8247,7 +8248,7 @@ try {
                 if isinstance(data, dict) and data.get("identity") == identity:
                     return data.get("files") or {}
             except Exception:
-                pass
+                log_ignored()
             return None
 
         known = _marker_files()
@@ -8281,11 +8282,11 @@ try {
                 try:
                     os.remove(stale)
                 except Exception:
-                    pass
+                    log_ignored()
         try:
             os.remove(marker)
         except Exception:
-            pass
+            log_ignored()
 
         cancel_event = threading.Event()
         self._payload_cancel_event = cancel_event
@@ -8902,7 +8903,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
             try:
                 shutil.rmtree(out_dir, ignore_errors=True)
             except Exception:
-                pass
+                log_ignored()
             _cb("EFS backup failed (No root / recovery access)", 0)
             return {
                 "success": False,
@@ -9038,7 +9039,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                     current_codename = (dev.get("codename") or self._get_fastboot_var(current_serial, "product") or "").strip().lower()
                     current_serialno = str(self._get_fastboot_var(current_serial, "serialno") or current_serial).strip()
             except Exception:
-                pass
+                log_ignored()
 
         backups = []
         if os.path.exists(base_dir):
@@ -9155,7 +9156,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 if isinstance(loaded, dict):
                     meta_obj = loaded
             except Exception:
-                pass
+                log_ignored()
         meta_serial = str(meta_obj.get("serialno") or "").strip()
         target_serial = str(serial or "").strip()
         if meta_serial and meta_serial.lower() != target_serial.lower() and not allow_foreign:
@@ -9437,7 +9438,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                             refresh_str = f"{hz_num}Hz"
                             break
                     except ValueError:
-                        pass
+                        log_ignored()
 
             anim_raw = vals.get("WIN_ANIM", "null")
             anim_str = f"{anim_raw}x" if anim_raw not in ("null", "None", "") else "1.0x"
@@ -10444,7 +10445,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
             if b_utc > 1500000000:
                 age_months = max(0, int((time.time() - b_utc) / (30.4 * 86400)))
         except Exception:
-            pass
+            log_ignored()
 
         if warranty_bit == "1" or is_unlocked:
             w_status = "VOID (Bootloader / Knox Tripped)"
@@ -10638,7 +10639,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                     subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], creationflags=creation, capture_output=True, timeout=5)
                     stopped = True
                 except Exception:
-                    pass
+                    log_ignored()
             try:
                 proc.terminate()
                 proc.wait(timeout=3)
@@ -10648,14 +10649,14 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                     proc.kill()
                     stopped = True
                 except Exception:
-                    pass
+                    log_ignored()
         if sys.platform == "win32":
             try:
                 tk = subprocess.run(["taskkill", "/F", "/IM", "scrcpy.exe"], creationflags=creation, capture_output=True, timeout=5)
                 if tk.returncode == 0:
                     stopped = True
             except Exception:
-                pass
+                log_ignored()
         self._scrcpy_proc = None
         log_path = getattr(self, "_scrcpy_err_log", None)
         if log_path:
@@ -10750,7 +10751,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                         try:
                             os.remove(zip_path)
                         except Exception:
-                            pass
+                            log_ignored()
                     candidate = os.path.join(tools_scrcpy_dir, "scrcpy.exe")
                     if os.path.exists(candidate):
                         scrcpy_bin = candidate
@@ -10818,7 +10819,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                         err_txt = ef.read().strip()
                     os.remove(err_log_path)
                 except Exception:
-                    pass
+                    log_ignored()
                 if getattr(self, "_scrcpy_err_log", None) == err_log_path:
                     self._scrcpy_err_log = None
                 return {"success": False, "error": err_txt or f"Scrcpy exited immediately (code {proc.returncode})."}
