@@ -7068,7 +7068,9 @@ Microsoft Windows CMD Bridge [ROM Flasher Workstation]
     }
 
     function dialogPath(res, label) {
+      if (res === null || res === undefined || res === '') return null;
       if (typeof res === 'string') return res;
+      if (Array.isArray(res)) return typeof res[0] === 'string' ? res[0] : null;
       const detail = (res && typeof res === 'object' && (res.error || res.output))
         ? String(res.error || res.output)
         : 'File dialog did not return a path.';

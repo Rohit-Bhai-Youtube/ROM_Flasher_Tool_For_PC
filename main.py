@@ -852,12 +852,12 @@ class Api:
             "img": ("Image Files (*.img;*.bin;*.sin)", "All Files (*.*)"),
             "zip": ("ZIP Files (*.zip)", "All Files (*.*)"),
             "tgz": ("Fastboot ROM Archives (*.tgz;*.tar;*.tar.gz;*.zip)", "All Files (*.*)"),
-            "boot_source": ("Boot Images / ROM Archives (*.img;*.bin;*.tgz;*.tar;*.tar.gz;*.zip)", "All Files (*.*)"),
+            "boot_source": ("Boot Images and ROM Archives (*.img;*.bin;*.tgz;*.tar;*.tar.gz;*.zip)", "All Files (*.*)"),
             "rom_package": ("ROM Archives (*.tgz;*.tar;*.tar.gz;*.zip;*.bin;*.img)", "All Files (*.*)"),
             "payload": ("Payload and ROM Files (*.bin;*.zip)", "All Files (*.*)"),
             "apk": ("Android App Files (*.apk;*.xapk;*.apks;*.apkm;*.zip)", "All Files (*.*)"),
-            "loader": ("EDL Loader / DA Files (*.elf;*.mbn;*.bin)", "All Files (*.*)"),
-            "auth": ("EDL Auth / Signature Files (*.auth;*.sig;*.mbn;*.bin)", "All Files (*.*)"),
+            "loader": ("EDL Loader and DA Files (*.elf;*.mbn;*.bin)", "All Files (*.*)"),
+            "auth": ("EDL Auth and Signature Files (*.auth;*.sig;*.mbn;*.bin)", "All Files (*.*)"),
             "all": ("All Files (*.*)",)
         }
         if not isinstance(file_type, str):
