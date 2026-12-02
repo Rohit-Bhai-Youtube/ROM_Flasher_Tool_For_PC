@@ -32,7 +32,7 @@ if sys.platform == "win32":
 
 # Application Version & GitHub Update Metadata
 APP_VERSION = "v3.1.1"
-GITHUB_REPO = "Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC-releases"
+GITHUB_REPO = "Rohit-Bhai-Youtube/ROM_Flasher_Tool_For_PC"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
 def parse_semver(tag: str) -> tuple:
